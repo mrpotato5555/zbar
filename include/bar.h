@@ -1,0 +1,30 @@
+#ifndef ZBAR_BAR_H
+#define ZBAR_BAR_H
+
+#include "config.h"
+#include "render.h"
+#include <stdbool.h>
+#include <wayland-client.h>
+
+typedef struct ZbarBar ZbarBar;
+
+// Create bar instance
+ZbarBar *bar_create(ZbarConfig *config);
+
+// Destroy bar instance
+void bar_destroy(ZbarBar *bar);
+
+// Run main event loop
+int bar_run(ZbarBar *bar);
+
+// Request redraw
+void bar_redraw(ZbarBar *bar);
+
+// Get bar dimensions
+int bar_get_width(ZbarBar *bar);
+int bar_get_height(ZbarBar *bar);
+
+// Get Wayland display for event integration
+struct wl_display *bar_get_display(ZbarBar *bar);
+
+#endif // ZBAR_BAR_H

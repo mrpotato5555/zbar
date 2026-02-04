@@ -1,0 +1,39 @@
+#ifndef ZBAR_CONFIG_H
+#define ZBAR_CONFIG_H
+
+#include <stdint.h>
+
+typedef struct {
+    int height;
+    int gaps_out;
+    int border_width;
+    uint32_t border_color;
+    uint32_t background_color;
+    char *font;
+} ZbarAppearance;
+
+typedef struct {
+    char **names;
+    char **paths;
+    int count;
+} ZbarScripts;
+
+typedef struct {
+    ZbarAppearance appearance;
+    ZbarScripts scripts;
+} ZbarConfig;
+
+// Parse config file and return config struct
+// Returns 0 on success, -1 on error
+int config_load(ZbarConfig *config, const char *path);
+
+// Free config resources
+void config_free(ZbarConfig *config);
+
+// Get default config path (~/.config/zbar/config.toml)
+const char *config_get_default_path(void);
+
+// Parse hex color string to uint32_t (ARGB format)
+uint32_t config_parse_color(const char *hex);
+
+#endif // ZBAR_CONFIG_H

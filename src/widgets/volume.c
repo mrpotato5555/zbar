@@ -1,0 +1,118 @@
+#include "widgets/volume.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int current_volume = 0;
+static int is_muted = 0;
+
+int volume_init(void) {
+  volume_update();
+  return 0;
+}
+
+void volume_cleanup(void) {}
+
+int volume_get(void) { return current_volume; }
+int volume_is_muted(void) { return is_muted; }
+
+void volume_update(void) {
+  FILE *fp = popen("pactl get-sink-volume @DEFAULT_SINK@", "r");
+  if (fp) {
+    char buf[256];
+    if (fgets(buf, sizeof(buf), fp)) {
+      char *pct = strstr(buf, "/");
+      if (pct) {
+        pct++;
+        while (*pct == ' ')
+          pct++;
+        current_volume = atoi(pct);
+      }
+    }
+    pclose(fp);
+  }
+}
+
+int volume_get_width(void) { return 35; }
+
+static bool slider_open = false;
+
+int volume_click(int click_x, int start_x, int end_x) {
+  if (click_x >= start_x && click_x <= end_x) {
+    slider_open = !slider_open;
+    return 1;
+  }
+  return 0;
+}
+
+bool volume_is_open(void) { return slider_open; }
+
+void volume_draw_slider(ZbarRender *r, int x, int y, int width, int height) {
+  render_rect(r, x, y, width, height, 0xFF1e1e2e);
+  render_rect_outline(r, x, y, width, height, 0xFFFFFFFF, 1);
+
+  int bar_x = x + 20;
+  int bar_y = y + height / 2 - 5;
+  int bar_w = width - 40;
+  int bar_h = 10;
+  render_rect(r, bar_x, bar_y, bar_w, bar_h, 0xFF444444);
+
+  int fill_w = (current_volume * bar_w) / 100;
+  render_rect(r, bar_x, bar_y, fill_w, bar_h, 0xFFFFFFFF);
+
+  char buf[32];
+  snprintf(buf, sizeof(buf), "%d%%", current_volume);
+  render_text(r, bar_x + bar_w / 2 - 10, bar_y - 20, buf, 0xFFFFFFFF);
+}
+
+void volume_slider_click(int x, int y, int slider_x, int slider_width) {
+  (void)y;
+  int bar_w = slider_width - 40;
+  int rx = x - slider_x;
+
+  if (rx >= 20 && rx <= slider_width - 20) {
+    float pct = (float)(rx - 20) / bar_w;
+    if (pct < 0)
+      pct = 0;
+    if (pct > 1)
+      pct = 1;
+    int new_vol = (int)(pct * 100);
+
+    char cmd[64];
+    snprintf(cmd, sizeof(cmd), "pactl set-sink-volume @DEFAULT_SINK@ %d%%",
+             new_vol);
+    system(cmd);
+    volume_update();
+  }
+}
+
+void volume_draw(ZbarRender *r, int x, int y, int height) {
+  int cx = x + 15;
+  int cy = y + height / 2;
+
+  render_rect(r, cx - 10, cy - 4, 4, 8, 0xFFFFFFFF);
+  render_rect(r, cx - 6, cy - 6, 2, 12, 0xFFFFFFFF);
+
+  int bars = (current_volume / 25);
+  if (bars > 3)
+    bars = 3;
+  if (is_muted)
+    bars = 0;
+
+  for (int i = 0; i < 3; i++) {
+    int h = 4 + (i * 4);
+    uint32_t col = (i < bars) ? 0xFFFFFFFF : 0xFF444444;
+
+    int bx = cx + (i * 4);
+    int by = cy - (h / 2);
+
+    render_rect(r, bx, by, 2, h, col);
+  }
+
+  if (is_muted) {
+    render_rect(r, cx + 5, cy - 2, 4, 4, 0xFFFF0000);
+  }
+}
+
+void volume_toggle_mute(void) {}
+void volume_set(int value) {}
