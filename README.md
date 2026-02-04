@@ -63,6 +63,7 @@ zbar
 ## Configuration
 
 Edit `config.toml` in the project directory or `~/.config/zbar/config.toml`.
+Add the plugins you want to `~/.config/zbar/plugins`.
 
 ### Example Configuration
 
