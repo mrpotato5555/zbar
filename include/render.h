@@ -7,6 +7,30 @@
 #include <stdint.h>
 #include FT_FREETYPE_H
 
+// Glyph cache entry
+#define GLYPH_CACHE_SIZE 512
+
+// Dirty rect tracking
+#define MAX_DIRTY_RECTS 16
+
+typedef struct {
+  int x, y, width, height;
+  bool valid;
+} DirtyRect;
+
+typedef struct {
+  uint32_t codepoint;
+  int font_size;
+  pixman_image_t *glyph_img;
+  int width;
+  int height;
+  int bitmap_left;
+  int bitmap_top;
+  int advance;
+  bool is_color; // For emoji
+  bool valid;
+} GlyphCacheEntry;
+
 typedef struct {
   pixman_image_t *image;
   FT_Library ft_lib;
@@ -14,9 +38,16 @@ typedef struct {
   FT_Face ft_face_fallback; // Fallback face (Emoji)
   FT_Face ft_face_symbols;  // Fallback for Nerd Fonts/Symbols
   char *current_font_name;
+  int current_font_size;
   int width;
   int height;
   uint32_t *buffer; // Pointer to raw pixels
+  GlyphCacheEntry glyph_cache[GLYPH_CACHE_SIZE];
+
+  // Dirty rect tracking
+  DirtyRect dirty_rects[MAX_DIRTY_RECTS];
+  int dirty_rect_count;
+  bool full_redraw;
 } ZbarRender;
 
 // Init/Cleanup
@@ -41,5 +72,12 @@ int render_text(ZbarRender *r, int x, int y, const char *text, uint32_t color);
 int render_text_width(ZbarRender *r, const char *text);
 // Set font (load via fontconfig)
 int render_set_font(ZbarRender *r, const char *font_name);
+
+// Dirty rect management
+void render_mark_dirty(ZbarRender *r, int x, int y, int w, int h);
+void render_mark_full_redraw(ZbarRender *r);
+void render_clear_dirty(ZbarRender *r);
+bool render_is_dirty(ZbarRender *r, int x, int y, int w, int h);
+int render_get_dirty_bounds(ZbarRender *r, int *x, int *y, int *w, int *h);
 
 #endif

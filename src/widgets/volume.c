@@ -114,5 +114,34 @@ void volume_draw(ZbarRender *r, int x, int y, int height) {
   }
 }
 
-void volume_toggle_mute(void) {}
-void volume_set(int value) {}
+void volume_toggle_mute(void) {
+  system("pactl set-sink-mute @DEFAULT_SINK@ toggle");
+  volume_update();
+}
+
+void volume_set(int value) {
+  if (value < 0)
+    value = 0;
+  if (value > 150)
+    value = 150;
+  char cmd[64];
+  snprintf(cmd, sizeof(cmd), "pactl set-sink-volume @DEFAULT_SINK@ %d%%",
+           value);
+  system(cmd);
+  volume_update();
+}
+
+void volume_scroll(int delta) {
+  int step = 5; // 5% per scroll
+  int new_vol = current_volume + (delta > 0 ? step : -step);
+  if (new_vol < 0)
+    new_vol = 0;
+  if (new_vol > 150)
+    new_vol = 150;
+
+  char cmd[64];
+  snprintf(cmd, sizeof(cmd), "pactl set-sink-volume @DEFAULT_SINK@ %d%%",
+           new_vol);
+  system(cmd);
+  volume_update();
+}

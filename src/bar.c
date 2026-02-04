@@ -258,7 +258,35 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 }
 
 static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
-                         uint32_t axis, wl_fixed_t value) {}
+                         uint32_t axis, wl_fixed_t value) {
+  (void)pointer;
+  (void)time;
+
+  ZbarBar *bar = data;
+
+  // Only handle vertical scroll (axis 0)
+  if (axis != 0)
+    return;
+
+  if (bar->pointer_y >= 0 && bar->pointer_y < 30) {
+    // Calculate volume widget position (same logic as bar_redraw)
+    int x_right = bar->width - 20;
+    int clock_w = clock_get_width(bar->renderer);
+    x_right -= clock_w + 20;
+    x_right -= battery_get_width() + 15;
+    x_right -= network_get_width() + 15;
+    int vol_w = volume_get_width();
+    int vol_x = x_right - vol_w;
+
+    // Check if pointer is over volume widget
+    if (bar->pointer_x >= vol_x && bar->pointer_x <= x_right) {
+      int delta = wl_fixed_to_int(value);
+      // Wayland: negative value = scroll up, positive = scroll down
+      volume_scroll(delta < 0 ? 1 : -1);
+      bar_redraw(bar);
+    }
+  }
+}
 
 static const struct wl_pointer_listener pointer_listener = {
     .enter = pointer_enter,

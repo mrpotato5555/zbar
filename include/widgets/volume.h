@@ -32,4 +32,7 @@ bool volume_is_open(void);
 void volume_draw_slider(ZbarRender *r, int x, int y, int width, int height);
 void volume_slider_click(int x, int y, int slider_x, int slider_width);
 
+// Scroll control (delta: positive = up/louder, negative = down/quieter)
+void volume_scroll(int delta);
+
 #endif

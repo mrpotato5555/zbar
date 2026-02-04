@@ -71,7 +71,10 @@ set(SOURCES
     src/config.c
     src/bar.c
     src/ipc.c
+    src/events.c
     src/render.c
+    src/tooltip.c
+    src/widget.c
     src/toml/toml.c
     src/widgets/workspaces.c
     src/widgets/window_title.c
