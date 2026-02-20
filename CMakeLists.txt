@@ -12,7 +12,6 @@ pkg_check_modules(PIXMAN REQUIRED pixman-1)
 pkg_check_modules(FREETYPE REQUIRED freetype2)
 pkg_check_modules(FONTCONFIG REQUIRED fontconfig)
 pkg_check_modules(PULSE REQUIRED libpulse)
-pkg_check_modules(PYTHON REQUIRED python3-embed)
 
 # Wayland Protocols
 find_program(WAYLAND_SCANNER wayland-scanner)
@@ -62,7 +61,6 @@ include_directories(
     ${FREETYPE_INCLUDE_DIRS}
     ${FONTCONFIG_INCLUDE_DIRS}
     ${PULSE_INCLUDE_DIRS}
-    ${PYTHON_INCLUDE_DIRS}
 )
 
 # Source files
@@ -98,7 +96,6 @@ target_link_libraries(zbar
     ${FREETYPE_LIBRARIES}
     ${FONTCONFIG_LIBRARIES}
     ${PULSE_LIBRARIES}
-    ${PYTHON_LIBRARIES}
     ${M_LIB}
 )
 
