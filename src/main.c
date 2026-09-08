@@ -1,13 +1,7 @@
 #include "bar.h"
 #include "config.h"
 #include "render.h"
-#include "widgets/battery.h"
-#include "widgets/clock.h"
 #include "widgets/integrations.h"
-#include "widgets/network.h"
-#include "widgets/volume.h"
-#include "widgets/window_title.h"
-#include "widgets/workspaces.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,18 +60,10 @@ int main(int argc, char *argv[]) {
     fprintf(stderr, "Failed to load config, exiting...\n");
   }
 
-  int zurin_fd = zurin_connect();
-  if (zurin_fd >= 0) {
-    zurin_disconnect(zurin_fd);
-  }
-
-  workspaces_init(-1);
-  window_title_init(-1);
+  // Fast setup only. All blocking I/O (zurin IPC, script/volume popen) is
+  // deferred to bar_run()'s first tick so the first frame is drawn as soon
+  // as the compositor sends the layer-shell configure.
   integrations_init(&config.scripts);
-  volume_init();
-  network_init();
-  battery_init();
-  clock_init();
 
   bar = bar_create(&config);
   if (!bar) {

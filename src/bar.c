@@ -538,6 +538,7 @@ int bar_run(ZbarBar *bar) {
       break;
 
     static struct timespec last = {0, 0};
+    static bool volume_initialized = false;
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
 
@@ -545,6 +546,13 @@ int bar_run(ZbarBar *bar) {
                    (now.tv_nsec - last.tv_nsec) / 1000000;
 
     if (diff_ms >= 100) { // Update every 100ms
+      if (!volume_initialized) {
+        // volume_update is not part of the periodic cycle (pactl spawn on
+        // every tick is wasteful); run it once on the first tick, which
+        // replaces the old blocking volume_init().
+        volume_update();
+        volume_initialized = true;
+      }
       workspaces_update();
       window_title_update();
       clock_update();

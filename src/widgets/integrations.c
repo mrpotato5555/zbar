@@ -37,8 +37,10 @@ static const int CACHE_TTL_SECONDS = 60;
 // ============================================================================
 
 int integrations_init(ZbarScripts *scripts) {
+  // Only store the scripts pointer here. Script execution (popen) is
+  // deferred to the first integrations_update() from the event loop so it
+  // does not block the initial frame.
   current_scripts = scripts;
-  integrations_update();
   return 0;
 }
 
