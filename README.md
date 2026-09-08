@@ -22,7 +22,7 @@ A minimalist and performant status bar written in C for Wayland compositors (wit
 | [wayland](https://wayland.freedesktop.org/) | Wayland core libraries |
 | [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols) | Wayland protocol definitions |
 | [libpulse](https://www.freedesktop.org/wiki/Software/PulseAudio/) | Audio system integration |
-| [python3](https://www.python.org/) | Python embedding support |
+| [python3](https://www.python.org/) | Required at runtime: plugin scripts run via `python3` |
 | [nerd-fonts](https://www.nerdfonts.com/) | Font support for icons and special characters |
 
 ### Optional
@@ -44,15 +44,19 @@ A minimalist and performant status bar written in C for Wayland compositors (wit
 # Create build directory
 mkdir build && cd build
 
-# Configure
+# Configure (installs to /usr/bin by default)
 cmake ..
 
 # Build
 make -j$(nproc)
 
-# Install
+# Install: binary to /usr/bin, config + plugin scripts to ~/.config/zbar/
+# (the directory is created automatically if it does not exist)
 sudo make install
 ```
+
+> If you configured with an older CMake cache (default `/usr/local`), reset
+> the prefix with `cmake -DCMAKE_INSTALL_PREFIX=/usr ..` before installing.
 
 ## Running
 
@@ -62,8 +66,10 @@ zbar
 
 ## Configuration
 
-Edit `config.toml` in the project directory or `~/.config/zbar/config.toml`.
-Add the plugins you want to `~/.config/zbar/plugins`.
+The installer copies `config.toml` and the plugin scripts to
+`~/.config/zbar/` (and `~/.config/zbar/scripts/`). Edit
+`~/.config/zbar/config.toml` to adjust appearance and scripts.
+Add the plugins you want to `~/.config/zbar/scripts`.
 
 ### Example Configuration
 

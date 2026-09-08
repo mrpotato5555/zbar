@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.12)
 project(zbar C)
 
+# Install into /usr/bin by default (instead of /usr/local)
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+  set(CMAKE_INSTALL_PREFIX "/usr" CACHE PATH "Install prefix" FORCE)
+endif()
+
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wextra -D_POSIX_C_SOURCE=200809L")
 
@@ -102,17 +107,58 @@ target_link_libraries(zbar
 # Install
 install(TARGETS zbar DESTINATION bin)
 
-# Install the config file (the share/zbar directory is created
-# automatically if it does not exist). config.toml is user-specific and
+# Install the config file and plugin scripts into the user's own config
+# directory ($HOME/.config/zbar/, created if missing) so the running binary
+# finds them without any extra setup. config.toml is user-specific and
 # gitignored, so a fresh checkout may not have it - only install it when
-# present so `make install` never fails.
-if(EXISTS "${CMAKE_SOURCE_DIR}/config.toml")
-  install(FILES "${CMAKE_SOURCE_DIR}/config.toml" DESTINATION share/zbar)
-endif()
-
-# Install the plugin scripts
-install(PROGRAMS
-    scripts/music.py
-    scripts/weather.py
-    DESTINATION share/zbar/scripts
-)
+# present and when the user does not already have one, so `make install`
+# never fails and never clobbers user customizations. When running under
+# sudo, resolve the real user's home/uid via SUDO_USER and chown the files
+# so the user can edit them.
+install(CODE "
+  set(user_home \"\$ENV{HOME}\")
+  set(user_uid \"\")
+  set(user_gid \"\")
+  if(DEFINED ENV{SUDO_USER} AND NOT \"\$ENV{SUDO_USER}\" STREQUAL \"\")
+    execute_process(COMMAND getent passwd \"\$ENV{SUDO_USER}\"
+                    OUTPUT_VARIABLE _passwd_entry RESULT_VARIABLE _pw_res)
+    if(NOT _pw_res EQUAL 0 OR NOT _passwd_entry)
+      message(FATAL_ERROR
+        \"zbar: cannot resolve user \\\"\$ENV{SUDO_USER}\\\" via getent\")
+    endif()
+    string(REGEX REPLACE \"^[^:]*:[^:]*:([0-9]+):([0-9]+):[^:]*:([^:]*):.*\"
+           \"\\\\1\" user_uid \"\${_passwd_entry}\")
+    string(REGEX REPLACE \"^[^:]*:[^:]*:([0-9]+):([0-9]+):[^:]*:([^:]*):.*\"
+           \"\\\\2\" user_gid \"\${_passwd_entry}\")
+    string(REGEX REPLACE \"^[^:]*:[^:]*:([0-9]+):([0-9]+):[^:]*:([^:]*):.*\"
+           \"\\\\3\" user_home \"\${_passwd_entry}\")
+  endif()
+  if(NOT user_home OR NOT IS_ABSOLUTE \"\${user_home}\")
+    message(FATAL_ERROR \"zbar: cannot determine the user home directory\")
+  endif()
+  file(MAKE_DIRECTORY \"\${user_home}/.config/zbar/scripts\")
+  if(EXISTS \"${CMAKE_SOURCE_DIR}/scripts/music.py\")
+    file(COPY \"${CMAKE_SOURCE_DIR}/scripts/music.py\"
+         DESTINATION \"\${user_home}/.config/zbar/scripts\"
+         FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
+                          GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+  endif()
+  if(EXISTS \"${CMAKE_SOURCE_DIR}/scripts/weather.py\")
+    file(COPY \"${CMAKE_SOURCE_DIR}/scripts/weather.py\"
+         DESTINATION \"\${user_home}/.config/zbar/scripts\"
+         FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
+                          GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+  endif()
+  if(EXISTS \"${CMAKE_SOURCE_DIR}/config.toml\"
+     AND NOT EXISTS \"\${user_home}/.config/zbar/config.toml\")
+    file(COPY \"${CMAKE_SOURCE_DIR}/config.toml\"
+         DESTINATION \"\${user_home}/.config/zbar\")
+  endif()
+  if(NOT \"\${user_uid}\" STREQUAL \"\" AND NOT \"\${user_gid}\" STREQUAL \"\")
+    execute_process(COMMAND chown \"\${user_uid}:\${user_gid}\"
+                            \"\${user_home}/.config/zbar/config.toml\"
+                            \"\${user_home}/.config/zbar/scripts/music.py\"
+                            \"\${user_home}/.config/zbar/scripts/weather.py\"
+                    RESULT_VARIABLE _chown_res)
+  endif()
+")

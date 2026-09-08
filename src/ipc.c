@@ -45,9 +45,20 @@ char *zurin_command(int fd, const char *cmd) {
   if (fd < 0 || !cmd)
     return NULL;
 
-  ssize_t len = strlen(cmd);
-  if (send(fd, cmd, len, 0) != len) {
+  // Zurin's IPC protocol is line-based: commands must end with '\n',
+  // otherwise the server waits for more input until its 5s timeout.
+  char cmd_buf[512];
+  int len = snprintf(cmd_buf, sizeof(cmd_buf), "%s\n", cmd);
+  if (len < 0 || (size_t)len >= sizeof(cmd_buf))
     return NULL;
+
+  size_t sent = 0;
+  while (sent < (size_t)len) {
+    ssize_t n = send(fd, cmd_buf + sent, (size_t)len - sent, MSG_NOSIGNAL);
+    if (n <= 0) {
+      return NULL;
+    }
+    sent += (size_t)n;
   }
 
   char *buf = malloc(4096);

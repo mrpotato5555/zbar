@@ -37,6 +37,11 @@ ZbarRender *render_create(uint32_t *buffer, int width, int height, int stride) {
 }
 
 // Glyph cache helpers
+static void glyph_buffer_destroy(pixman_image_t *image, void *data) {
+  (void)image;
+  free(data);
+}
+
 static void glyph_cache_clear(ZbarRender *r) {
   for (int i = 0; i < GLYPH_CACHE_SIZE; i++) {
     if (r->glyph_cache[i].valid && r->glyph_cache[i].glyph_img) {
@@ -490,12 +495,13 @@ int render_text(ZbarRender *r, int x, int y, const char *text, uint32_t color) {
           }
           glyph_img = pixman_image_create_bits(
               PIXMAN_a8, gw, gh, (uint32_t *)aligned_buf, aligned_stride);
-          // Note: pixman takes ownership of aligned_buf data internally
-          // We need to keep it valid for the lifetime of glyph_img
-          // Actually pixman does NOT take ownership, but we cache the image
-          // which keeps the buffer needed. We'll manage this carefully.
-          // For safety, we allocate new buffer that pixman will use.
-
+          // pixman does not take ownership of the buffer; free it when the
+          // cached image is destroyed (eviction or renderer teardown).
+          if (glyph_img)
+            pixman_image_set_destroy_function(glyph_img,
+                                              glyph_buffer_destroy, aligned_buf);
+          else
+            free(aligned_buf);
           // Composite now
           pixman_image_composite(PIXMAN_OP_OVER, src_img, glyph_img, r->image,
                                  0, 0, 0, 0, pen_x + bitmap_left,
@@ -516,6 +522,11 @@ int render_text(ZbarRender *r, int x, int y, const char *text, uint32_t color) {
           }
           glyph_img = pixman_image_create_bits(
               PIXMAN_a8r8g8b8, gw, gh, (uint32_t *)color_buf, dst_stride);
+          if (glyph_img)
+            pixman_image_set_destroy_function(glyph_img,
+                                              glyph_buffer_destroy, color_buf);
+          else
+            free(color_buf);
 
           pixman_image_composite(PIXMAN_OP_OVER, glyph_img, NULL, r->image, 0,
                                  0, 0, 0, pen_x + bitmap_left,

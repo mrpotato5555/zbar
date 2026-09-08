@@ -163,6 +163,11 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
                            uint32_t serial, uint32_t time, uint32_t button,
                            uint32_t state) {
   ZbarBar *bar = data;
+  // Widget layout helpers dereference the renderer, so bail out when no
+  // buffer has been created yet (or after a failed resize).
+  if (!bar->renderer)
+    return;
+
   if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
     if (button == BTN_LEFT) {
       if (bar->pointer_y < 30) {
@@ -266,6 +271,9 @@ static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
 
   // Only handle vertical scroll (axis 0)
   if (axis != 0)
+    return;
+
+  if (!bar->renderer)
     return;
 
   if (bar->pointer_y >= 0 && bar->pointer_y < 30) {

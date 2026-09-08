@@ -128,6 +128,7 @@ int config_load(ZbarConfig *config, const char *path) {
             }
 
             if (final_path[0] == 0) {
+              // Installed layout: <prefix>/bin/zbar -> <prefix>/share/zbar/scripts
               char exe_path[512] = {0};
               ssize_t len =
                   readlink("/proc/self/exe", exe_path, sizeof(exe_path) - 1);
@@ -135,15 +136,13 @@ int config_load(ZbarConfig *config, const char *path) {
                 exe_path[len] = '\0';
                 char *last_slash = strrchr(exe_path, '/');
                 if (last_slash) {
-                  *last_slash = '\0';
-                  char *build_dir = strrchr(exe_path, '/');
-                  if (build_dir)
-                    *build_dir = '\0';
-                }
-                char p[512];
-                snprintf(p, sizeof(p), "%s/scripts/%s", exe_path, raw);
-                if (access(p, F_OK) == 0) {
-                  strncpy(final_path, p, sizeof(final_path) - 1);
+                  *last_slash = '\0'; // exe dir: <prefix>/bin
+                  char p[1024];
+                  snprintf(p, sizeof(p), "%s/../share/zbar/scripts/%s",
+                           exe_path, raw);
+                  if (access(p, F_OK) == 0) {
+                    strncpy(final_path, p, sizeof(final_path) - 1);
+                  }
                 }
               }
             }

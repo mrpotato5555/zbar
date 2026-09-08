@@ -31,6 +31,15 @@ void volume_update(void) {
     }
     pclose(fp);
   }
+
+  fp = popen("pactl get-sink-mute @DEFAULT_SINK@", "r");
+  if (fp) {
+    char buf[256];
+    if (fgets(buf, sizeof(buf), fp)) {
+      is_muted = strstr(buf, "yes") != NULL;
+    }
+    pclose(fp);
+  }
 }
 
 int volume_get_width(void) { return 35; }
