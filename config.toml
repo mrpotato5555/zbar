@@ -1,0 +1,11 @@
+[appearance]
+height = 32
+gaps_out = 8
+border_width = 2
+border_color = "#1e3a5f"
+background_color = "#0a1628"
+font = "Mononoki Nerd Font 11"
+
+[scripts]
+music = "music.py"
+weather = "weather.py"

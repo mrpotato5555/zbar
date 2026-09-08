@@ -64,9 +64,6 @@ __pycache__/
 *.cache
 .cache/
 
-# User config (don't commit personal settings)
-config.toml
-
 # Logs
 *.log
 

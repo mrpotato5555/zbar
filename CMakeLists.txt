@@ -101,4 +101,18 @@ target_link_libraries(zbar
 
 # Install
 install(TARGETS zbar DESTINATION bin)
-install(FILES config.toml DESTINATION share/zbar/config.toml)
+
+# Install the config file (the share/zbar directory is created
+# automatically if it does not exist). config.toml is user-specific and
+# gitignored, so a fresh checkout may not have it - only install it when
+# present so `make install` never fails.
+if(EXISTS "${CMAKE_SOURCE_DIR}/config.toml")
+  install(FILES "${CMAKE_SOURCE_DIR}/config.toml" DESTINATION share/zbar)
+endif()
+
+# Install the plugin scripts
+install(PROGRAMS
+    scripts/music.py
+    scripts/weather.py
+    DESTINATION share/zbar/scripts
+)
