@@ -40,6 +40,7 @@ struct ZbarBar {
   struct wl_surface *surface;
   struct zwlr_layer_surface_v1 *layer_surface;
   struct wl_buffer *buffer;
+  struct wl_region *input_region;
 
   ZbarRender *renderer;
   void *shm_data;
@@ -198,6 +199,29 @@ static BarLayout bar_compute_layout(ZbarBar *bar) {
   return l;
 }
 
+// Input region: the bar strip plus, when a popup is open, the popup
+// rectangle. The transparent area below an open popup stays
+// click-through, so it no longer swallows clicks meant for windows
+// underneath.
+static void bar_update_input_region(ZbarBar *bar) {
+  if (!bar->surface || !bar->compositor || !bar->renderer)
+    return;
+
+  if (bar->input_region)
+    wl_region_destroy(bar->input_region);
+  bar->input_region = wl_compositor_create_region(bar->compositor);
+  if (!bar->input_region)
+    return;
+
+  BarLayout layout = bar_compute_layout(bar);
+  wl_region_add(bar->input_region, 0, 0, bar->width, layout.bar_h);
+  if (layout.popup_x != -1)
+    wl_region_add(bar->input_region, layout.popup_x, layout.bar_h,
+                  layout.popup_w, bar->height - layout.bar_h);
+
+  wl_surface_set_input_region(bar->surface, bar->input_region);
+}
+
 // --- Layer Shell Events ---
 static void layer_surface_configure(void *data,
                                     struct zwlr_layer_surface_v1 *layer_surface,
@@ -208,6 +232,7 @@ static void layer_surface_configure(void *data,
   bar->height = height;
 
   resize_buffer(bar, width, height);
+  bar_update_input_region(bar);
   zwlr_layer_surface_v1_ack_configure(layer_surface, serial);
   bar_redraw(bar);
 }
@@ -261,10 +286,19 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 
   if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
     if (button == BTN_LEFT) {
-      if (bar->pointer_y < bar_h) {
+      int px = bar->pointer_x;
+      int py = bar->pointer_y;
+      bool in_bar = py >= 0 && py < bar_h;
+      bool over_clock =
+          rect_contains(px, py, layout.clock_x, 0, layout.clock_w, bar_h);
+      bool over_volume =
+          rect_contains(px, py, layout.volume_x, 0, layout.volume_w, bar_h);
+      bool in_popup = !in_bar && layout.popup_x != -1 &&
+                      rect_contains(px, py, layout.popup_x, bar_h,
+                                    layout.popup_w, bar->height - bar_h);
+
+      if (in_bar) {
         // --- Bar Area Clicks ---
-        int px = bar->pointer_x;
-        int py = bar->pointer_y;
 
         if (rect_contains(px, py, layout.workspaces_x, 0,
                           workspaces_get_width(), bar_h)) {
@@ -286,11 +320,22 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
           volume_click(px, layout.volume_x,
                        layout.volume_x + layout.volume_w);
         }
-      } else if (volume_is_open() && layout.popup_x != -1) {
+      } else if (volume_is_open() && in_popup) {
         // --- Popup Area Clicks ---
-        volume_slider_click(bar->pointer_x, bar->pointer_y, layout.popup_x,
-                            layout.popup_w);
+        volume_slider_click(px, py, layout.popup_x, layout.popup_w);
       }
+
+      // Clicking outside closes the open popup; only one popup can be
+      // open at a time.
+      if (clock_is_open() && !over_clock && !in_popup)
+        clock_close();
+      if (volume_is_open() && !over_volume && !in_popup)
+        volume_close();
+      if (clock_is_open() && volume_is_open())
+        volume_close();
+
+      // Popup state may have changed; keep the input region in sync.
+      bar_update_input_region(bar);
 
       // --- Resize Logic Check ---
       int target_h = bar_h;
@@ -450,6 +495,8 @@ void bar_destroy(ZbarBar *bar) {
   if (bar->renderer)
     render_destroy(bar->renderer);
   // ... destroy wl objects
+  if (bar->input_region)
+    wl_region_destroy(bar->input_region);
   if (bar->pointer)
     wl_pointer_destroy(bar->pointer);
   if (bar->seat)

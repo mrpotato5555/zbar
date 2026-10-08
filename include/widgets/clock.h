@@ -24,6 +24,7 @@ void clock_draw(ZbarRender *r, int x, int y, int height);
 int clock_click(int click_x, int start_x, int end_x);
 
 bool clock_is_open(void);
+void clock_close(void);
 void clock_draw_calendar(ZbarRender *r, int x, int y, int width, int height);
 
 #endif

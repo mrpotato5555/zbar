@@ -73,6 +73,8 @@ int volume_click(int click_x, int start_x, int end_x) {
 
 bool volume_is_open(void) { return slider_open; }
 
+void volume_close(void) { slider_open = false; }
+
 void volume_draw_slider(ZbarRender *r, int x, int y, int width, int height) {
   render_rect(r, x, y, width, height, 0xFF1e1e2e);
   render_rect_outline(r, x, y, width, height, 0xFFFFFFFF, 1);

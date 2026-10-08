@@ -48,6 +48,8 @@ int clock_click(int click_x, int start_x, int end_x) {
 
 bool clock_is_open(void) { return calendar_open; }
 
+void clock_close(void) { calendar_open = false; }
+
 static int get_days_in_month(int month, int year) {
   int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
   if (month == 1 && ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0))
