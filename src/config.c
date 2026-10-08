@@ -33,6 +33,7 @@ static void set_defaults(ZbarConfig *config) {
   config->appearance.height = 32;
   config->appearance.gaps_out = 8;
   config->appearance.border_width = 2;
+  config->appearance.background_opacity = 100;
   config->appearance.border_color = config_parse_color("#005577");
   config->appearance.background_color = config_parse_color("#000000");
   config->appearance.font = strdup("Monospace 14");
@@ -75,6 +76,16 @@ int config_load(ZbarConfig *config, const char *path) {
     val = toml_int_in(appearance, "border_width");
     if (val.ok)
       config->appearance.border_width = (int)val.u.i;
+
+    val = toml_int_in(appearance, "background_opacity");
+    if (val.ok) {
+      int opacity = (int)val.u.i;
+      if (opacity < 0)
+        opacity = 0;
+      if (opacity > 100)
+        opacity = 100;
+      config->appearance.background_opacity = opacity;
+    }
 
     val = toml_string_in(appearance, "border_color");
     if (val.ok) {

@@ -7,6 +7,7 @@ typedef struct {
     int height;
     int gaps_out;
     int border_width;
+    int background_opacity; // 0-100, 100 = fully opaque
     uint32_t border_color;
     uint32_t background_color;
     char *font;

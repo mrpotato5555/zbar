@@ -4,6 +4,7 @@ gaps_out = 8
 border_width = 2
 border_color = "#1e3a5f"
 background_color = "#0a1628"
+background_opacity = 100
 font = "Mononoki Nerd Font 11"
 
 [scripts]
