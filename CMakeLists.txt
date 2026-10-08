@@ -77,6 +77,7 @@ set(SOURCES
     src/config.c
     src/bar.c
     src/ipc.c
+    src/json_util.c
     src/events.c
     src/render.c
     src/tooltip.c
@@ -165,3 +166,12 @@ install(CODE "
                     RESULT_VARIABLE _chown_res)
   endif()
 ")
+
+# Tests
+option(ZBAR_BUILD_TESTS "Build the zbar test suite" ON)
+if(ZBAR_BUILD_TESTS)
+  enable_testing()
+  add_executable(test_json tests/test_json.c src/json_util.c)
+  target_include_directories(test_json PRIVATE include)
+  add_test(NAME json_parser COMMAND test_json)
+endif()
