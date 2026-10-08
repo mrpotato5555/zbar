@@ -92,6 +92,8 @@ static void resize_buffer(ZbarBar *bar, int width, int height) {
 
   if (bar->shm_data && bar->shm_size > 0) {
     munmap(bar->shm_data, bar->shm_size);
+    bar->shm_data = NULL;
+    bar->shm_size = 0;
   }
 
   // Pixman uses 32-bit (4 bytes) per pixel usually for ARGB
@@ -105,6 +107,12 @@ static void resize_buffer(ZbarBar *bar, int width, int height) {
   }
 
   bar->shm_data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  if (bar->shm_data == MAP_FAILED) {
+    bar->shm_data = NULL;
+    close(fd);
+    fprintf(stderr, "Failed to map SHM buffer\n");
+    return;
+  }
   bar->shm_size = size;
 
   struct wl_shm_pool *pool = wl_shm_create_pool(bar->shm, fd, size);
@@ -663,6 +671,8 @@ static const struct wl_registry_listener registry_listener = {
 
 ZbarBar *bar_create(ZbarConfig *config) {
   ZbarBar *bar = calloc(1, sizeof(ZbarBar));
+  if (!bar)
+    return NULL;
   bar->config = config;
   bar->running = true;
 
@@ -678,6 +688,9 @@ ZbarBar *bar_create(ZbarConfig *config) {
   wl_display_roundtrip(bar->display);
 
   if (!bar->compositor || !bar->shm || !bar->layer_shell) {
+    fprintf(stderr, "zbar: required wayland globals are missing "
+                    "(compositor/shm/layer-shell)\n");
+    bar_destroy(bar);
     return NULL;
   }
 
@@ -712,6 +725,10 @@ void bar_destroy(ZbarBar *bar) {
     return;
   if (bar->renderer)
     render_destroy(bar->renderer);
+  if (bar->buffer)
+    wl_buffer_destroy(bar->buffer);
+  if (bar->shm_data && bar->shm_size > 0)
+    munmap(bar->shm_data, bar->shm_size);
   // ... destroy wl objects
   if (bar->input_region)
     wl_region_destroy(bar->input_region);
