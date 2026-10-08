@@ -4,7 +4,8 @@
 [appearance]
 # Bar height in pixels.
 height = 32
-# Gap between the bar and the screen edges.
+# Gap above/around the bar. The gap below the bar is your compositor's
+# window gap: the exclusive zone already includes this margin.
 gaps_out = 8
 # Border thickness in pixels (0 disables the border).
 border_width = 2

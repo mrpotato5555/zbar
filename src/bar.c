@@ -242,6 +242,16 @@ static int bar_desired_height(ZbarBar *bar) {
   return bar_h + tooltip_required_height();
 }
 
+// Reserve screen space for the bar. The protocol says "the exclusive zone
+// includes the margin" and wlroots adds the surface's top margin to it
+// (usable_area.y += exclusive_zone + margin.top), so only the bar height
+// is reserved here. The configured gaps_out is the space above/around the
+// bar; the gap below the bar is the compositor's own window gap.
+static void bar_apply_exclusive_zone(ZbarBar *bar) {
+  zwlr_layer_surface_v1_set_exclusive_zone(bar->layer_surface,
+                                           bar->config->appearance.height);
+}
+
 // Pick the tooltip for the widget under the pointer (if any) and feed
 // the hover state machine. Suppressed while a popup is open.
 static void bar_update_tooltips(ZbarBar *bar) {
@@ -583,8 +593,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
       if (bar->height != target_h) {
         zwlr_layer_surface_v1_set_size(bar->layer_surface, bar->width,
                                        target_h);
-        zwlr_layer_surface_v1_set_exclusive_zone(
-            bar->layer_surface, bar_h + bar->config->appearance.gaps_out);
+        bar_apply_exclusive_zone(bar);
         wl_surface_commit(bar->surface);
       } else {
         render_mark_full_redraw(bar->renderer);
@@ -728,9 +737,7 @@ ZbarBar *bar_create(ZbarConfig *config) {
                                        ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
   zwlr_layer_surface_v1_set_size(bar->layer_surface, 0,
                                  config->appearance.height);
-  zwlr_layer_surface_v1_set_exclusive_zone(bar->layer_surface,
-                                           config->appearance.height +
-                                               config->appearance.gaps_out);
+  bar_apply_exclusive_zone(bar);
   zwlr_layer_surface_v1_set_margin(
       bar->layer_surface, config->appearance.gaps_out,
       config->appearance.gaps_out, 0, config->appearance.gaps_out);
@@ -931,9 +938,7 @@ int bar_run(ZbarBar *bar) {
       if (bar->height != target_h) {
         zwlr_layer_surface_v1_set_size(bar->layer_surface, bar->width,
                                        target_h);
-        zwlr_layer_surface_v1_set_exclusive_zone(
-            bar->layer_surface,
-            bar->config->appearance.height + bar->config->appearance.gaps_out);
+        bar_apply_exclusive_zone(bar);
         wl_surface_commit(bar->surface);
       } else {
         bar_redraw(bar);
