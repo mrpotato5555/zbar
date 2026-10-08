@@ -1,10 +1,20 @@
 #include "ipc.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
+
+// Shared connection, reused by every helper below when the caller passes
+// fd < 0. Opening a fresh socket per call (as the widgets used to do on
+// every 100ms tick) meant ~20 connect/close cycles per second.
+static int persistent_fd = -1;
+
+#define ZURIN_RECV_TIMEOUT_MS 500
+#define ZURIN_MAX_RESPONSE (64 * 1024)
 
 int zurin_connect(void) {
   const char *runtime = getenv("XDG_RUNTIME_DIR");
@@ -32,7 +42,49 @@ int zurin_connect(void) {
     return -1;
   }
 
+  // Never let a stuck compositor block the UI thread forever.
+  struct timeval tv = {.tv_sec = 0,
+                       .tv_usec = ZURIN_RECV_TIMEOUT_MS * 1000};
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
   return fd;
+}
+
+// Returns a usable socket: the caller's fd when >= 0, otherwise the
+// shared connection (lazily created).
+static int zurin_acquire_fd(int fd) {
+  if (fd >= 0)
+    return fd;
+  if (persistent_fd < 0)
+    persistent_fd = zurin_connect();
+  return persistent_fd;
+}
+
+// Drop the shared connection so the next call reconnects. A failed or
+// incomplete read may have left the line-based stream desynchronized.
+static void zurin_forget(void) {
+  if (persistent_fd >= 0) {
+    close(persistent_fd);
+    persistent_fd = -1;
+  }
+}
+
+// Send a command on the shared connection, reconnecting once on failure.
+static char *zurin_query(int fd, const char *cmd) {
+  int sock = zurin_acquire_fd(fd);
+  if (sock < 0)
+    return NULL;
+
+  char *response = zurin_command(sock, cmd);
+  if (!response && fd < 0) {
+    zurin_forget();
+    sock = zurin_acquire_fd(fd);
+    if (sock < 0)
+      return NULL;
+    response = zurin_command(sock, cmd);
+  }
+  return response;
 }
 
 void zurin_disconnect(int fd) {
@@ -55,23 +107,61 @@ char *zurin_command(int fd, const char *cmd) {
   size_t sent = 0;
   while (sent < (size_t)len) {
     ssize_t n = send(fd, cmd_buf + sent, (size_t)len - sent, MSG_NOSIGNAL);
+    if (n < 0 && errno == EINTR)
+      continue;
     if (n <= 0) {
       return NULL;
     }
     sent += (size_t)n;
   }
 
-  char *buf = malloc(4096);
+  // Read until the terminating newline: a single recv() can split (or
+  // truncate) a response.
+  size_t cap = 4096;
+  char *buf = malloc(cap);
   if (!buf)
     return NULL;
+  size_t used = 0;
 
-  ssize_t n = recv(fd, buf, 4095, 0);
-  if (n <= 0) {
+  for (;;) {
+    if (used + 1 >= cap) {
+      if (cap >= ZURIN_MAX_RESPONSE) {
+        free(buf);
+        return NULL;
+      }
+      size_t new_cap = cap * 2;
+      char *grown = realloc(buf, new_cap);
+      if (!grown) {
+        free(buf);
+        return NULL;
+      }
+      buf = grown;
+      cap = new_cap;
+    }
+
+    ssize_t n = recv(fd, buf + used, cap - used - 1, 0);
+    if (n < 0 && errno == EINTR)
+      continue;
+    if (n < 0) {
+      // Timeout or error: whatever we have is an incomplete response.
+      free(buf);
+      return NULL;
+    }
+    if (n == 0)
+      break; // Server closed the connection; use what we have.
+
+    used += (size_t)n;
+    buf[used] = '\0';
+    if (memchr(buf, '\n', used))
+      break;
+  }
+
+  if (used == 0) {
     free(buf);
     return NULL;
   }
 
-  buf[n] = '\0';
+  buf[used] = '\0';
   return buf;
 }
 
@@ -128,13 +218,7 @@ int zurin_get_workspaces(int fd, ZurinWorkspaceList *list) {
   if (!list)
     return -1;
 
-  int sock = zurin_connect();
-  if (sock < 0)
-    return -1;
-
-  char *response = zurin_command(sock, "workspaces");
-  zurin_disconnect(sock);
-
+  char *response = zurin_query(fd, "workspaces");
   if (!response)
     return -1;
 
@@ -197,18 +281,10 @@ void zurin_free_workspaces(ZurinWorkspaceList *list) {
 }
 
 int zurin_set_workspace(int fd, int n) {
-  (void)fd;
-
-  int sock = zurin_connect();
-  if (sock < 0)
-    return -1;
-
   char cmd[64];
   snprintf(cmd, sizeof(cmd), "workspace set %d", n);
 
-  char *response = zurin_command(sock, cmd);
-  zurin_disconnect(sock);
-
+  char *response = zurin_query(fd, cmd);
   if (!response)
     return -1;
 
@@ -222,14 +298,7 @@ int zurin_get_focused(int fd, ZurinWindow *window) {
   if (!window)
     return -1;
 
-  (void)fd;
-  int sock = zurin_connect();
-  if (sock < 0)
-    return -1;
-
-  char *response = zurin_command(sock, "show-focus");
-  zurin_disconnect(sock);
-
+  char *response = zurin_query(fd, "show-focus");
   if (!response)
     return -1;
 
