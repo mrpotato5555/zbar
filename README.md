@@ -32,6 +32,8 @@ A minimalist and performant status bar written in C for Wayland compositors (wit
 |------|-------------|
 | `pactl` | Volume widget (PulseAudio or PipeWire's pulse layer) |
 | `busctl` | Used by the bundled music plugin (MPRIS in systemd) |
+| `bluetoothctl` | Used by the bundled Bluetooth plugin (BlueZ) |
+| `zmenu` | Optional: interactive menus for weather/sysmon/bluetooth plugins |
 
 ### Optional
 
@@ -95,6 +97,8 @@ font = "Mononoki Nerd Font 11"
 [scripts]
 music = "music.py"
 weather = "weather.py"
+sysmon = "sysmon.py"
+bluetooth = "bluetooth.py"
 ```
 
 

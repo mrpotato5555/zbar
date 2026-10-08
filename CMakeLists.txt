@@ -141,28 +141,24 @@ install(CODE "
     message(FATAL_ERROR \"zbar: cannot determine the user home directory\")
   endif()
   file(MAKE_DIRECTORY \"\${user_home}/.config/zbar/scripts\")
-  if(EXISTS \"${CMAKE_SOURCE_DIR}/scripts/music.py\")
-    file(COPY \"${CMAKE_SOURCE_DIR}/scripts/music.py\"
-         DESTINATION \"\${user_home}/.config/zbar/scripts\"
-         FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
-                          GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-  endif()
-  if(EXISTS \"${CMAKE_SOURCE_DIR}/scripts/weather.py\")
-    file(COPY \"${CMAKE_SOURCE_DIR}/scripts/weather.py\"
-         DESTINATION \"\${user_home}/.config/zbar/scripts\"
-         FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
-                          GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-  endif()
+  foreach(script music.py weather.py sysmon.py bluetooth.py)
+    if(EXISTS \"${CMAKE_SOURCE_DIR}/scripts/\${script}\")
+      file(COPY \"${CMAKE_SOURCE_DIR}/scripts/\${script}\"
+           DESTINATION \"\${user_home}/.config/zbar/scripts\"
+           FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
+                            GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+    endif()
+  endforeach()
   if(EXISTS \"${CMAKE_SOURCE_DIR}/config.toml\"
      AND NOT EXISTS \"\${user_home}/.config/zbar/config.toml\")
     file(COPY \"${CMAKE_SOURCE_DIR}/config.toml\"
          DESTINATION \"\${user_home}/.config/zbar\")
   endif()
   if(NOT \"\${user_uid}\" STREQUAL \"\" AND NOT \"\${user_gid}\" STREQUAL \"\")
-    execute_process(COMMAND chown \"\${user_uid}:\${user_gid}\"
-                            \"\${user_home}/.config/zbar/config.toml\"
-                            \"\${user_home}/.config/zbar/scripts/music.py\"
-                            \"\${user_home}/.config/zbar/scripts/weather.py\"
+    # Recursive: the directories themselves are created by this script and
+    # would otherwise stay root-owned, blocking future user edits.
+    execute_process(COMMAND chown -R \"\${user_uid}:\${user_gid}\"
+                            \"\${user_home}/.config/zbar\"
                     RESULT_VARIABLE _chown_res)
   endif()
 ")

@@ -21,3 +21,5 @@ font = "Mononoki Nerd Font 11"
 # Left click cycles through them; right click runs the script with --click.
 music = "music.py"
 weather = "weather.py"
+sysmon = "sysmon.py"
+bluetooth = "bluetooth.py"
