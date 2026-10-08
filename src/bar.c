@@ -429,7 +429,12 @@ void bar_redraw(ZbarBar *bar) {
 
   render_clear(bar->renderer, 0x00000000);
 
-  render_rect(bar->renderer, 0, 0, bar->width, 30, 0xCC000000);
+  // Bar background: RGB from the config, alpha from background_opacity.
+  uint32_t bg_rgb = bar->config->appearance.background_color & 0x00FFFFFF;
+  uint32_t bg_alpha =
+      (uint32_t)(bar->config->appearance.background_opacity * 255 / 100);
+  render_rect(bar->renderer, 0, 0, bar->width, 30,
+              (bg_alpha << 24) | bg_rgb);
 
   int popup_x = -1, popup_w = -1;
   int x_right_ref = bar->width - 20;
