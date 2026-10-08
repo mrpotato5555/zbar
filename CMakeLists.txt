@@ -82,6 +82,7 @@ set(SOURCES
     src/events.c
     src/render.c
     src/tooltip.c
+    src/proc.c
     src/widget.c
     src/toml/toml.c
     src/widgets/workspaces.c
