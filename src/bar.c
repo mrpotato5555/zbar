@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "bar.h"
 #include "render.h"
+#include "tooltip.h"
 #include "widgets/battery.h"
 #include "widgets/clock.h"
 #include "widgets/integrations.h"
@@ -222,6 +223,113 @@ static void bar_update_input_region(ZbarBar *bar) {
   wl_surface_set_input_region(bar->surface, bar->input_region);
 }
 
+// Height the layer surface needs for the current state: bar strip plus
+// popup content or tooltip box.
+static int bar_desired_height(ZbarBar *bar) {
+  int bar_h = bar->config->appearance.height;
+  if (clock_is_open())
+    return bar_h + CALENDAR_HEIGHT;
+  if (volume_is_open())
+    return bar_h + VOLUME_POPUP_HEIGHT;
+  return bar_h + tooltip_required_height();
+}
+
+// Pick the tooltip for the widget under the pointer (if any) and feed
+// the hover state machine. Suppressed while a popup is open.
+static void bar_update_tooltips(ZbarBar *bar) {
+  if (!bar->renderer || bar->pointer_x < 0 || bar->pointer_y < 0 ||
+      clock_is_open() || volume_is_open()) {
+    tooltip_clear();
+    return;
+  }
+
+  BarLayout layout = bar_compute_layout(bar);
+  int x = bar->pointer_x;
+  int y = bar->pointer_y;
+
+  if (y >= layout.bar_h) {
+    tooltip_clear();
+    return;
+  }
+
+  char text[TOOLTIP_MAX_LEN] = "";
+  int rx = 0, rw = 0;
+
+  if (rect_contains(x, y, layout.title_x, 0, layout.title_w, layout.bar_h)) {
+    const char *title = window_title_get();
+    if (title && title[0]) {
+      snprintf(text, sizeof(text), "%s", title);
+      rx = layout.title_x;
+      rw = layout.title_w;
+    }
+  } else if (rect_contains(x, y, layout.clock_x, 0, layout.clock_w,
+                           layout.bar_h)) {
+    snprintf(text, sizeof(text), "%s -- %s", clock_get_time(),
+             clock_get_date());
+    rx = layout.clock_x;
+    rw = layout.clock_w;
+  } else if (rect_contains(x, y, layout.battery_x, 0, layout.battery_w,
+                           layout.bar_h)) {
+    const char *state = "unknown";
+    switch (battery_get_state()) {
+    case BATTERY_CHARGING:
+      state = "charging";
+      break;
+    case BATTERY_DISCHARGING:
+      state = "discharging";
+      break;
+    case BATTERY_FULL:
+      state = "full";
+      break;
+    }
+    snprintf(text, sizeof(text), "Battery: %d%% (%s)", battery_get_percent(),
+             state);
+    rx = layout.battery_x;
+    rw = layout.battery_w;
+  } else if (rect_contains(x, y, layout.network_x, 0, layout.network_w,
+                           layout.bar_h)) {
+    const char *state = "disconnected";
+    switch (network_get_status()) {
+    case NETWORK_ETHERNET:
+      state = "ethernet";
+      break;
+    case NETWORK_WIFI_EXCELLENT:
+      state = "wi-fi excellent";
+      break;
+    case NETWORK_WIFI_GOOD:
+      state = "wi-fi good";
+      break;
+    case NETWORK_WIFI_OK:
+    case NETWORK_WIFI_WEAK:
+      state = "wi-fi weak";
+      break;
+    default:
+      break;
+    }
+    snprintf(text, sizeof(text), "%s: %s", network_get_interface(), state);
+    rx = layout.network_x;
+    rw = layout.network_w;
+  } else if (rect_contains(x, y, layout.volume_x, 0, layout.volume_w,
+                           layout.bar_h)) {
+    if (volume_is_muted())
+      snprintf(text, sizeof(text), "Volume: %d%% (muted)", volume_get());
+    else
+      snprintf(text, sizeof(text), "Volume: %d%%", volume_get());
+    rx = layout.volume_x;
+    rw = layout.volume_w;
+  } else if (rect_contains(x, y, layout.workspaces_x, 0,
+                           workspaces_get_width(), layout.bar_h)) {
+    snprintf(text, sizeof(text), "Workspaces");
+    rx = layout.workspaces_x;
+    rw = workspaces_get_width();
+  }
+
+  if (text[0] == '\0')
+    tooltip_clear();
+  else
+    tooltip_set(text, rx, 0, rw, layout.bar_h);
+}
+
 // --- Layer Shell Events ---
 static void layer_surface_configure(void *data,
                                     struct zwlr_layer_surface_v1 *layer_surface,
@@ -285,6 +393,8 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
   int bar_h = layout.bar_h;
 
   if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+    tooltip_clear();
+
     if (button == BTN_LEFT) {
       int px = bar->pointer_x;
       int py = bar->pointer_y;
@@ -338,11 +448,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
       bar_update_input_region(bar);
 
       // --- Resize Logic Check ---
-      int target_h = bar_h;
-      if (clock_is_open())
-        target_h = bar_h + CALENDAR_HEIGHT;
-      else if (volume_is_open())
-        target_h = bar_h + VOLUME_POPUP_HEIGHT;
+      int target_h = bar_desired_height(bar);
 
       if (bar->height != target_h) {
         zwlr_layer_surface_v1_set_size(bar->layer_surface, bar->width,
@@ -588,6 +694,9 @@ void bar_redraw(ZbarBar *bar) {
   network_draw(bar->renderer, layout.network_x, 0, bar_h);
   volume_draw(bar->renderer, layout.volume_x, 0, bar_h);
 
+  if (!clock_is_open() && !volume_is_open())
+    tooltip_draw(bar->renderer);
+
   wl_surface_attach(bar->surface, bar->buffer, 0, 0);
   wl_surface_damage(bar->surface, 0, 0, bar->width, bar->height);
   wl_surface_commit(bar->surface);
@@ -650,7 +759,24 @@ int bar_run(ZbarBar *bar) {
       network_update();
       battery_update();
       integrations_update();
-      bar_redraw(bar);
+
+      // Tooltips: pick the hovered widget and advance the hover timer,
+      // then resize the surface if the tooltip became (in)visible.
+      bar_update_tooltips(bar);
+      int elapsed_ms = diff_ms > 250 ? 250 : (int)diff_ms;
+      tooltip_update(bar->pointer_x, bar->pointer_y, elapsed_ms);
+
+      int target_h = bar_desired_height(bar);
+      if (bar->height != target_h) {
+        zwlr_layer_surface_v1_set_size(bar->layer_surface, bar->width,
+                                       target_h);
+        zwlr_layer_surface_v1_set_exclusive_zone(
+            bar->layer_surface,
+            bar->config->appearance.height + bar->config->appearance.gaps_out);
+        wl_surface_commit(bar->surface);
+      } else {
+        bar_redraw(bar);
+      }
       last = now;
     }
   }
