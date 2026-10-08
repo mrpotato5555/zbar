@@ -18,9 +18,19 @@ int integrations_init(ZbarScripts *scripts);
 void integrations_cleanup(void);
 
 /**
- * @brief Update integration output (run current script)
+ * @brief Update integration output (runs the plugin in the background)
  */
 void integrations_update(void);
+
+/**
+ * @brief Read end of the running plugin process, or -1 (for poll())
+ */
+int integrations_poll_fd(void);
+
+/**
+ * @brief Drain process output/completion; call once per event loop pass
+ */
+void integrations_poll(void);
 
 /**
  * @brief Invalidate script cache (force re-execution on next update)

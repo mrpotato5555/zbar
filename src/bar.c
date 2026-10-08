@@ -544,21 +544,39 @@ void bar_redraw(ZbarBar *bar) {
 }
 
 int bar_run(ZbarBar *bar) {
-  struct pollfd fds[1];
   while (bar->running && wl_display_get_error(bar->display) == 0) {
     while (wl_display_prepare_read(bar->display) != 0)
       wl_display_dispatch_pending(bar->display);
     wl_display_flush(bar->display);
-    fds[0].fd = wl_display_get_fd(bar->display);
-    fds[0].events = POLLIN;
-    fds[0].revents = 0;
-    int ret = poll(fds, 1, 100);
-    if (ret > 0)
+
+    struct pollfd fds[2];
+    int nfds = 0;
+    fds[nfds].fd = wl_display_get_fd(bar->display);
+    fds[nfds].events = POLLIN;
+    fds[nfds].revents = 0;
+    nfds++;
+
+    int plugin_fd = integrations_poll_fd();
+    if (plugin_fd >= 0) {
+      fds[nfds].fd = plugin_fd;
+      fds[nfds].events = POLLIN;
+      fds[nfds].revents = 0;
+      nfds++;
+    }
+
+    poll(fds, nfds, 100);
+
+    // Only read the display when its own fd is ready: with a plugin fd
+    // in the set, poll() may wake up for the plugin alone.
+    if (fds[0].revents & (POLLIN | POLLERR | POLLHUP))
       wl_display_read_events(bar->display);
     else
       wl_display_cancel_read(bar->display);
     if (wl_display_dispatch_pending(bar->display) < 0)
       break;
+
+    // Drain plugin output / completion notifications.
+    integrations_poll();
 
     static struct timespec last = {0, 0};
     static bool volume_initialized = false;

@@ -4,8 +4,12 @@
  *
  * This module manages script execution and caching.
  * It is plugin-agnostic - no plugin-specific logic here.
+ *
+ * Scripts run in background processes (see proc.c): the event loop keeps
+ * rendering while a slow plugin (HTTP, busctl, zmenu) is running.
  */
 #include "widgets/integrations.h"
+#include "proc.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,23 +36,64 @@ typedef struct {
 static ScriptCache script_cache = {.valid = false};
 static const int CACHE_TTL_SECONDS = 60;
 
+// Background processes: periodic output query and interactive --click run.
+static ZbarProc query_proc;
+static ZbarProc command_proc;
+static int query_script_index = 0;
+
 // ============================================================================
 // INITIALIZATION
 // ============================================================================
-
 int integrations_init(ZbarScripts *scripts) {
-  // Only store the scripts pointer here. Script execution (popen) is
-  // deferred to the first integrations_update() from the event loop so it
-  // does not block the initial frame.
   current_scripts = scripts;
   return 0;
 }
 
-void integrations_cleanup(void) { script_cache.valid = false; }
+void integrations_cleanup(void) {
+  proc_cancel(&query_proc);
+  proc_cancel(&command_proc);
+  script_cache.valid = false;
+}
 
 // ============================================================================
 // SCRIPT EXECUTION
 // ============================================================================
+
+static void first_line(char *dst, size_t dst_size, const char *src) {
+  size_t i = 0;
+  while (src[i] && src[i] != '\n' && i + 1 < dst_size) {
+    dst[i] = src[i];
+    i++;
+  }
+  dst[i] = '\0';
+}
+
+static void query_done(ZbarProc *p, void *user_data) {
+  (void)user_data;
+
+  char line[1024];
+  first_line(line, sizeof(line), p->buf);
+  if (line[0] == '\0')
+    strcpy(line, " ");
+
+  strncpy(combined_output, line, sizeof(combined_output) - 1);
+  combined_output[sizeof(combined_output) - 1] = '\0';
+
+  strncpy(script_cache.output, combined_output,
+          sizeof(script_cache.output) - 1);
+  script_cache.output[sizeof(script_cache.output) - 1] = '\0';
+  script_cache.timestamp = time(NULL);
+  script_cache.script_index = query_script_index;
+  script_cache.valid = true;
+}
+
+static void command_done(ZbarProc *p, void *user_data) {
+  (void)p;
+  (void)user_data;
+  // The script may have changed its own state (e.g. location); force a
+  // fresh query on the next update.
+  script_cache.valid = false;
+}
 
 void integrations_update(void) {
   if (!current_scripts || current_scripts->count == 0) {
@@ -71,39 +116,28 @@ void integrations_update(void) {
     return;
   }
 
-  // Cache miss or expired - execute script
+  // Cache miss or expired. Keep the previous text on screen while a run
+  // is still in flight instead of blocking the UI.
+  if (query_proc.running)
+    return;
+
   const char *path = current_scripts->paths[current_script_index];
   if (!path)
     return;
 
-  char cmd[512];
-  snprintf(cmd, sizeof(cmd), "python3 %s", path);
+  char *argv[] = {"python3", (char *)path, NULL};
+  query_script_index = current_script_index;
+  if (proc_spawn(&query_proc, argv, query_done, NULL) != 0)
+    fprintf(stderr, "zbar: failed to run plugin %s\n", path);
+}
 
-  combined_output[0] = '\0';
+// Read end of the running plugin process (for poll()), or -1.
+int integrations_poll_fd(void) { return proc_poll_fd(&query_proc); }
 
-  FILE *fp = popen(cmd, "r");
-  if (fp) {
-    char buf[256];
-    if (fgets(buf, sizeof(buf), fp)) {
-      size_t len = strlen(buf);
-      if (len > 0 && buf[len - 1] == '\n')
-        buf[len - 1] = '\0';
-      strncpy(combined_output, buf, sizeof(combined_output) - 1);
-      combined_output[sizeof(combined_output) - 1] = '\0';
-    }
-    pclose(fp);
-  }
-
-  if (strlen(combined_output) == 0)
-    strcpy(combined_output, " ");
-
-  // Update cache
-  strncpy(script_cache.output, combined_output,
-          sizeof(script_cache.output) - 1);
-  script_cache.output[sizeof(script_cache.output) - 1] = '\0';
-  script_cache.timestamp = now;
-  script_cache.script_index = current_script_index;
-  script_cache.valid = true;
+// Drain process output/completion; called once per event loop iteration.
+void integrations_poll(void) {
+  proc_poll(&query_proc);
+  proc_poll(&command_proc);
 }
 
 void integrations_invalidate_cache(void) { script_cache.valid = false; }
@@ -140,9 +174,10 @@ int integrations_click(int x, int width) {
       current_script_index = 0;
   }
 
-  // Force cache invalidation and update
+  // Drop a still-running query from the previous script and force a
+  // fresh run of the selected one.
+  proc_cancel(&query_proc);
   script_cache.valid = false;
-  integrations_update();
   return 1;
 }
 
@@ -154,18 +189,14 @@ int integrations_right_click(void) {
   if (!path)
     return 0;
 
-  // Call script with --click flag to handle interaction
-  // Script is responsible for its own UI (e.g., using zmenu)
-  // We block here until the user makes a selection
-  char cmd[512];
-  snprintf(cmd, sizeof(cmd), "python3 %s --click", path);
-  int ret = system(cmd);
-  (void)ret;
+  if (command_proc.running)
+    return 1; // A --click run is already in progress.
 
-  // Invalidate cache and update after script completes
-  // This ensures fresh data is fetched with new settings
-  script_cache.valid = false;
-  integrations_update();
+  // Run the script with --click; it handles its own UI (e.g. zmenu) and
+  // the bar stays responsive while it is open.
+  char *argv[] = {"python3", (char *)path, "--click", NULL};
+  if (proc_spawn(&command_proc, argv, command_done, NULL) != 0)
+    return 0;
 
   return 1;
 }
