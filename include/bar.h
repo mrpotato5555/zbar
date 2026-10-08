@@ -3,10 +3,16 @@
 
 #include "config.h"
 #include "render.h"
+#include <signal.h>
 #include <stdbool.h>
 #include <wayland-client.h>
 
 typedef struct ZbarBar ZbarBar;
+
+// Set to 1 by a signal handler; the event loop exits on its next pass so
+// teardown happens in normal context (wayland calls are not safe inside
+// a signal handler).
+extern volatile sig_atomic_t zbar_stop_requested;
 
 // Create bar instance
 ZbarBar *bar_create(ZbarConfig *config);

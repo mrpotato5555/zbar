@@ -9,19 +9,20 @@
 static ZbarBar *bar = NULL;
 static ZbarConfig config = {0};
 
-void handle_signal(int sig) {
+static void handle_signal(int sig) {
   (void)sig;
-  if (bar) {
-    bar_destroy(bar);
-    config_free(&config);
-    render_global_cleanup();
-    exit(0);
-  }
+  // Only set a flag: wayland teardown/roundtrips are not
+  // async-signal-safe. bar_run() notices and returns.
+  zbar_stop_requested = 1;
 }
 
 int main(int argc, char *argv[]) {
-  signal(SIGINT, handle_signal);
-  signal(SIGTERM, handle_signal);
+  struct sigaction sa = {0};
+  sa.sa_handler = handle_signal;
+  sigemptyset(&sa.sa_mask);
+  sa.sa_flags = 0; // no SA_RESTART: interrupt poll() promptly
+  sigaction(SIGINT, &sa, NULL);
+  sigaction(SIGTERM, &sa, NULL);
 
   if (render_global_init() != 0)
     return 1;
@@ -68,11 +69,16 @@ int main(int argc, char *argv[]) {
   bar = bar_create(&config);
   if (!bar) {
     fprintf(stderr, "Failed to create bar\n");
+    config_free(&config);
+    render_global_cleanup();
     return 1;
   }
 
   bar_run(bar);
 
-  handle_signal(0);
+  bar_destroy(bar);
+  bar = NULL;
+  config_free(&config);
+  render_global_cleanup();
   return 0;
 }

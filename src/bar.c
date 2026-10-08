@@ -669,6 +669,8 @@ static const struct wl_registry_listener registry_listener = {
 
 // --- Public API ---
 
+volatile sig_atomic_t zbar_stop_requested = 0;
+
 ZbarBar *bar_create(ZbarConfig *config) {
   ZbarBar *bar = calloc(1, sizeof(ZbarBar));
   if (!bar)
@@ -838,7 +840,8 @@ void bar_redraw(ZbarBar *bar) {
 }
 
 int bar_run(ZbarBar *bar) {
-  while (bar->running && wl_display_get_error(bar->display) == 0) {
+  while (bar->running && !zbar_stop_requested &&
+         wl_display_get_error(bar->display) == 0) {
     while (wl_display_prepare_read(bar->display) != 0)
       wl_display_dispatch_pending(bar->display);
     wl_display_flush(bar->display);
