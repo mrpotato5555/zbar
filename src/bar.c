@@ -116,6 +116,88 @@ static void resize_buffer(ZbarBar *bar, int width, int height) {
       render_create((uint32_t *)bar->shm_data, width, height, stride);
 }
 
+// --- Layout ---
+//
+// One source of truth for widget and popup geometry. Drawing, click
+// handling and scroll handling all consume this, so they cannot drift
+// apart.
+
+#define BAR_MARGIN 20
+#define WIDGET_GAP 15
+#define INTEGRATIONS_WIDTH 400
+#define SLIDER_INSET 30
+#define TITLE_X 300
+
+typedef struct {
+  int bar_h;
+  int workspaces_x;
+  int title_x, title_w;
+  int integrations_x, integrations_w;
+  int clock_x, clock_w;
+  int battery_x, battery_w;
+  int network_x, network_w;
+  int volume_x, volume_w;
+  int popup_x, popup_w; // -1 when no popup is open
+} BarLayout;
+
+static bool rect_contains(int x, int y, int rx, int ry, int rw, int rh) {
+  return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh;
+}
+
+static BarLayout bar_compute_layout(ZbarBar *bar) {
+  BarLayout l = {0};
+  l.bar_h = bar->config->appearance.height;
+
+  l.workspaces_x = BAR_MARGIN;
+
+  l.integrations_w = INTEGRATIONS_WIDTH;
+  l.integrations_x = bar->width / 2 - INTEGRATIONS_WIDTH / 2;
+
+  l.title_x = TITLE_X;
+  l.title_w = bar->width / 2 - TITLE_X - INTEGRATIONS_WIDTH / 2;
+  if (l.title_w < 0)
+    l.title_w = 0;
+
+  int x_right = bar->width - BAR_MARGIN;
+
+  l.clock_w = clock_get_width(bar->renderer);
+  x_right -= l.clock_w;
+  l.clock_x = x_right;
+  x_right -= BAR_MARGIN;
+
+  l.battery_w = battery_get_width();
+  x_right -= l.battery_w;
+  l.battery_x = x_right;
+  x_right -= WIDGET_GAP;
+
+  l.network_w = network_get_width();
+  x_right -= l.network_w;
+  l.network_x = x_right;
+  x_right -= WIDGET_GAP;
+
+  l.volume_w = volume_get_width();
+  x_right -= l.volume_w;
+  l.volume_x = x_right;
+
+  l.popup_x = -1;
+  l.popup_w = 0;
+  if (bar->height > l.bar_h) {
+    if (clock_is_open()) {
+      l.popup_w = CALENDAR_WIDTH;
+      l.popup_x = l.clock_x + l.clock_w - CALENDAR_WIDTH;
+      if (l.popup_x < 0)
+        l.popup_x = 0;
+    } else if (volume_is_open()) {
+      l.popup_w = VOLUME_POPUP_WIDTH;
+      l.popup_x = l.volume_x + l.volume_w - VOLUME_POPUP_WIDTH + SLIDER_INSET;
+      if (l.popup_x > bar->width - VOLUME_POPUP_WIDTH)
+        l.popup_x = bar->width - VOLUME_POPUP_WIDTH;
+    }
+  }
+
+  return l;
+}
+
 // --- Layer Shell Events ---
 static void layer_surface_configure(void *data,
                                     struct zwlr_layer_surface_v1 *layer_surface,
@@ -174,70 +256,40 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
   if (!bar->renderer)
     return;
 
-  int bar_h = bar->config->appearance.height;
+  BarLayout layout = bar_compute_layout(bar);
+  int bar_h = layout.bar_h;
 
   if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
     if (button == BTN_LEFT) {
       if (bar->pointer_y < bar_h) {
         // --- Bar Area Clicks ---
-        // Workspaces (Left)
-        int ws_x = 20;
-        int ws_w = workspaces_get_width();
-        if (bar->pointer_x >= ws_x && bar->pointer_x <= ws_x + ws_w) {
-          workspaces_click(bar->pointer_x, ws_x, ws_x + ws_w);
+        int px = bar->pointer_x;
+        int py = bar->pointer_y;
+
+        if (rect_contains(px, py, layout.workspaces_x, 0,
+                          workspaces_get_width(), bar_h)) {
+          workspaces_click(px, layout.workspaces_x,
+                           layout.workspaces_x + workspaces_get_width());
         }
 
-        // Integrations (Center)
-        int center_x = bar->width / 2;
-        int integ_w = 400; // Fixed width from bar_redraw
-        int integ_x = center_x - 200;
-        if (bar->pointer_x >= integ_x && bar->pointer_x <= integ_x + integ_w) {
-          integrations_click(bar->pointer_x, integ_w);
+        if (rect_contains(px, py, layout.integrations_x, 0,
+                          layout.integrations_w, bar_h)) {
+          integrations_click(px, layout.integrations_w);
         }
 
-        // Right Widgets
-        int x_right = bar->width - 20;
-
-        // Clock
-        int clock_w = clock_get_width(bar->renderer);
-        int clock_x = x_right - clock_w;
-        if (bar->pointer_x >= clock_x && bar->pointer_x <= x_right) {
-          clock_click(bar->pointer_x, clock_x, x_right);
+        if (rect_contains(px, py, layout.clock_x, 0, layout.clock_w, bar_h)) {
+          clock_click(px, layout.clock_x, layout.clock_x + layout.clock_w);
         }
-        x_right -= clock_w + 20;
 
-        // Battery
-        int bat_w = battery_get_width();
-        x_right -= bat_w + 15;
-
-        // Network
-        int net_w = network_get_width();
-        x_right -= net_w + 15;
-
-        // Volume
-        int vol_w = volume_get_width();
-        int vol_x = x_right - vol_w;
-        if (bar->pointer_x >= vol_x && bar->pointer_x <= x_right) {
-          volume_click(bar->pointer_x, vol_x, x_right);
+        if (rect_contains(px, py, layout.volume_x, 0, layout.volume_w,
+                          bar_h)) {
+          volume_click(px, layout.volume_x,
+                       layout.volume_x + layout.volume_w);
         }
-      } else {
+      } else if (volume_is_open() && layout.popup_x != -1) {
         // --- Popup Area Clicks ---
-        if (volume_is_open()) {
-          // Calc slider position (must match redraw)
-          int x_right = bar->width - 20 - clock_get_width(bar->renderer) - 20 -
-                        battery_get_width() - 15 - network_get_width() - 15;
-          int vol_w_local = volume_get_width();
-          x_right -= vol_w_local;
-          int vol_x_start = x_right;
-
-          int slider_w = 200;
-          int slider_x = vol_x_start + vol_w_local - slider_w + 30;
-          if (slider_x > bar->width - slider_w)
-            slider_x = bar->width - slider_w;
-
-          volume_slider_click(bar->pointer_x, bar->pointer_y, slider_x,
-                              slider_w);
-        }
+        volume_slider_click(bar->pointer_x, bar->pointer_y, layout.popup_x,
+                            layout.popup_w);
       }
 
       // --- Resize Logic Check ---
@@ -257,15 +309,11 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
         bar_redraw(bar);
       }
     } else if (button == BTN_RIGHT) {
-      if (bar->pointer_y < bar_h) {
-        int center_x = bar->width / 2;
-        int integ_w = 400;
-        int integ_x = center_x - 200;
-        if (bar->pointer_x >= integ_x && bar->pointer_x <= integ_x + integ_w) {
-          integrations_right_click();
-          // Script handles its own UI via external process (zmenu)
-          // No need to resize bar
-        }
+      if (rect_contains(bar->pointer_x, bar->pointer_y, layout.integrations_x,
+                        0, layout.integrations_w, bar_h)) {
+        integrations_right_click();
+        // Script handles its own UI via external process (zmenu)
+        // No need to resize bar
       }
     }
   }
@@ -285,24 +333,16 @@ static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
   if (!bar->renderer)
     return;
 
-  if (bar->pointer_y >= 0 &&
-      bar->pointer_y < bar->config->appearance.height) {
-    // Calculate volume widget position (same logic as bar_redraw)
-    int x_right = bar->width - 20;
-    int clock_w = clock_get_width(bar->renderer);
-    x_right -= clock_w + 20;
-    x_right -= battery_get_width() + 15;
-    x_right -= network_get_width() + 15;
-    int vol_w = volume_get_width();
-    int vol_x = x_right - vol_w;
+  BarLayout layout = bar_compute_layout(bar);
 
-    // Check if pointer is over volume widget
-    if (bar->pointer_x >= vol_x && bar->pointer_x <= x_right) {
-      int delta = wl_fixed_to_int(value);
-      // Wayland: negative value = scroll up, positive = scroll down
-      volume_scroll(delta < 0 ? 1 : -1);
-      bar_redraw(bar);
-    }
+  // Check if pointer is over volume widget
+  if (bar->pointer_y >= 0 && bar->pointer_y < layout.bar_h &&
+      rect_contains(bar->pointer_x, bar->pointer_y, layout.volume_x, 0,
+                    layout.volume_w, layout.bar_h)) {
+    int delta = wl_fixed_to_int(value);
+    // Wayland: negative value = scroll up, positive = scroll down
+    volume_scroll(delta < 0 ? 1 : -1);
+    bar_redraw(bar);
   }
 }
 
@@ -437,7 +477,8 @@ void bar_redraw(ZbarBar *bar) {
   if (!bar->renderer)
     return;
 
-  int bar_h = bar->config->appearance.height;
+  BarLayout layout = bar_compute_layout(bar);
+  int bar_h = layout.bar_h;
 
   render_clear(bar->renderer, 0x00000000);
 
@@ -448,40 +489,13 @@ void bar_redraw(ZbarBar *bar) {
   render_rect(bar->renderer, 0, 0, bar->width, bar_h,
               (bg_alpha << 24) | bg_rgb);
 
-  int popup_x = -1, popup_w = -1;
-  int x_right_ref = bar->width - 20;
-
-  int clock_w_ref = clock_get_width(bar->renderer);
-  int clock_x_ref = x_right_ref - clock_w_ref;
-  x_right_ref -= clock_w_ref + 20;
-  x_right_ref -= battery_get_width() + 15;
-  x_right_ref -= network_get_width() + 15;
-  int vol_w_ref = volume_get_width();
-  int vol_x_ref = x_right_ref - vol_w_ref;
-
-  if (bar->height != bar_h && bar->height > bar_h) {
+  if (layout.popup_x != -1) {
     if (clock_is_open()) {
-      int cal_w = CALENDAR_WIDTH;
-      int cal_h = CALENDAR_HEIGHT;
-      int cal_x = clock_x_ref + clock_w_ref - cal_w;
-      if (cal_x < 0)
-        cal_x = 0;
-
-      popup_x = cal_x;
-      popup_w = cal_w;
-
-      clock_draw_calendar(bar->renderer, cal_x, bar_h, cal_w, cal_h);
+      clock_draw_calendar(bar->renderer, layout.popup_x, bar_h,
+                          CALENDAR_WIDTH, CALENDAR_HEIGHT);
     } else if (volume_is_open()) {
-      int slider_w = VOLUME_POPUP_WIDTH;
-      int slider_h = VOLUME_POPUP_HEIGHT;
-      int slider_x = vol_x_ref + vol_w_ref - slider_w + 30;
-      if (slider_x > bar->width - slider_w)
-        slider_x = bar->width - slider_w;
-
-      popup_x = slider_x;
-      popup_w = slider_w;
-
-      volume_draw_slider(bar->renderer, slider_x, bar_h, slider_w, slider_h);
+      volume_draw_slider(bar->renderer, layout.popup_x, bar_h,
+                         VOLUME_POPUP_WIDTH, VOLUME_POPUP_HEIGHT);
     }
   }
 
@@ -493,20 +507,20 @@ void bar_redraw(ZbarBar *bar) {
     render_rect(bar->renderer, 0, 0, b_w, bar_h, b_col);
     render_rect(bar->renderer, bar->width - b_w, 0, b_w, bar_h, b_col);
 
-    if (popup_x != -1) {
-      if (popup_x > 0)
-        render_rect(bar->renderer, 0, bar_h - b_w, popup_x, b_w, b_col);
-      int right_seg_start = popup_x + popup_w;
+    if (layout.popup_x != -1) {
+      if (layout.popup_x > 0)
+        render_rect(bar->renderer, 0, bar_h - b_w, layout.popup_x, b_w, b_col);
+      int right_seg_start = layout.popup_x + layout.popup_w;
       if (right_seg_start < bar->width)
         render_rect(bar->renderer, right_seg_start, bar_h - b_w,
                     bar->width - right_seg_start, b_w, b_col);
 
-      render_rect(bar->renderer, popup_x, bar_h, b_w, bar->height - bar_h,
-                  b_col);
-      render_rect(bar->renderer, popup_x + popup_w - b_w, bar_h, b_w,
+      render_rect(bar->renderer, layout.popup_x, bar_h, b_w,
                   bar->height - bar_h, b_col);
-      render_rect(bar->renderer, popup_x, bar->height - b_w, popup_w, b_w,
-                  b_col);
+      render_rect(bar->renderer, layout.popup_x + layout.popup_w - b_w, bar_h,
+                  b_w, bar->height - bar_h, b_col);
+      render_rect(bar->renderer, layout.popup_x, bar->height - b_w,
+                  layout.popup_w, b_w, b_col);
 
     } else {
       render_rect(bar->renderer, 0, bar_h - b_w, bar->width, b_w, b_col);
@@ -515,29 +529,14 @@ void bar_redraw(ZbarBar *bar) {
 
   render_set_font(bar->renderer, bar->config->appearance.font);
 
-  workspaces_draw(bar->renderer, 20, 0, bar_h);
-
-  window_title_draw(bar->renderer, 300, 0, bar->width / 2 - 300 - 200, bar_h);
-
-  integrations_draw(bar->renderer, bar->width / 2 - 200, 0, 400, bar_h);
-
-  int x_right = bar->width - 20;
-  int clock_w = clock_get_width(bar->renderer);
-  x_right -= clock_w;
-  clock_draw(bar->renderer, x_right, 0, bar_h);
-  x_right -= 20;
-
-  x_right -= battery_get_width();
-  battery_draw(bar->renderer, x_right, 0, bar_h);
-  x_right -= 15;
-
-  x_right -= network_get_width();
-  network_draw(bar->renderer, x_right, 0, bar_h);
-  x_right -= 15;
-
-  int vol_w = volume_get_width();
-  x_right -= vol_w;
-  volume_draw(bar->renderer, x_right, 0, bar_h);
+  workspaces_draw(bar->renderer, layout.workspaces_x, 0, bar_h);
+  window_title_draw(bar->renderer, layout.title_x, 0, layout.title_w, bar_h);
+  integrations_draw(bar->renderer, layout.integrations_x, 0,
+                    layout.integrations_w, bar_h);
+  clock_draw(bar->renderer, layout.clock_x, 0, bar_h);
+  battery_draw(bar->renderer, layout.battery_x, 0, bar_h);
+  network_draw(bar->renderer, layout.network_x, 0, bar_h);
+  volume_draw(bar->renderer, layout.volume_x, 0, bar_h);
 
   wl_surface_attach(bar->surface, bar->buffer, 0, 0);
   wl_surface_damage(bar->surface, 0, 0, bar->width, bar->height);
