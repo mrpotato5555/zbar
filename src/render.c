@@ -140,26 +140,19 @@ static void plot(ZbarRender *r, int x, int y, uint32_t color, double alpha) {
   if (x < 0 || x >= r->width || y < 0 || y >= r->height)
     return;
 
-  // buffer is ARGB
-  // Alpha blending: src over dst
-  // result = src * alpha + dst * (1 - alpha)
-
+  // The buffer is wl_shm ARGB8888 and pixman's a8r8g8b8: both store
+  // premultiplied alpha. Blend in premultiplied space:
+  //   out = src * src_a + dst * (1 - src_a)
   uint32_t src = color;
-  uint32_t dst =
-      r->buffer[y * r->width + x]; // Simplified stride assumption (width)
-  // Actually stride might include padding.
-  // Better rely on Pixman? No, single pixel is heavy for pixman calls.
-  // Let's assume stride == width * 4 for now or use stride from struct?
-  // Wait, create_bits takes stride in BYTES.
-  // My buffer pointer is uint32_t*.
-  // So index = y * (stride / 4) + x.
   int stride_u32 = pixman_image_get_stride(r->image) / 4;
-  dst = r->buffer[y * stride_u32 + x];
+  uint32_t dst = r->buffer[y * stride_u32 + x];
 
   double src_a = ((src >> 24) & 0xFF) / 255.0 * alpha;
-  double src_r = ((src >> 16) & 0xFF) / 255.0;
-  double src_g = ((src >> 8) & 0xFF) / 255.0;
-  double src_b = (src & 0xFF) / 255.0;
+  if (src_a <= 0.0)
+    return;
+  double src_r = ((src >> 16) & 0xFF) / 255.0 * src_a;
+  double src_g = ((src >> 8) & 0xFF) / 255.0 * src_a;
+  double src_b = (src & 0xFF) / 255.0 * src_a;
 
   double dst_a = ((dst >> 24) & 0xFF) / 255.0;
   double dst_r = ((dst >> 16) & 0xFF) / 255.0;
@@ -170,13 +163,25 @@ static void plot(ZbarRender *r, int x, int y, uint32_t color, double alpha) {
   if (out_a <= 0.0)
     return;
 
-  double out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-  double out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-  double out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
+  double inv = 1.0 - src_a;
+  double out_r = src_r + dst_r * inv;
+  double out_g = src_g + dst_g * inv;
+  double out_b = src_b + dst_b * inv;
+
+  if (out_a > 1.0)
+    out_a = 1.0;
+  if (out_r > 1.0)
+    out_r = 1.0;
+  if (out_g > 1.0)
+    out_g = 1.0;
+  if (out_b > 1.0)
+    out_b = 1.0;
 
   r->buffer[y * stride_u32 + x] =
-      ((uint32_t)(out_a * 255.0) << 24) | ((uint32_t)(out_r * 255.0) << 16) |
-      ((uint32_t)(out_g * 255.0) << 8) | (uint32_t)(out_b * 255.0);
+      ((uint32_t)(out_a * 255.0 + 0.5) << 24) |
+      ((uint32_t)(out_r * 255.0 + 0.5) << 16) |
+      ((uint32_t)(out_g * 255.0 + 0.5) << 8) |
+      (uint32_t)(out_b * 255.0 + 0.5);
 }
 
 void render_circle(ZbarRender *r, int cx, int cy, int radius, uint32_t color,
