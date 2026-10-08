@@ -4,12 +4,16 @@
 #include "bar.h"
 #include "ipc.h"
 #include "render.h"
+#include <stdint.h>
 
 // Initialize workspaces widget
 void workspaces_init(int zurin_fd);
 
 // Update workspaces data
 void workspaces_update(void);
+
+// Monotonic counter bumped when the drawn state changes
+uint32_t workspaces_get_version(void);
 
 // Draw workspaces
 void workspaces_draw(ZbarRender *r, int x, int y, int height);

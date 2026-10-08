@@ -1,6 +1,7 @@
 #include "widgets/workspaces.h"
 
 static ZurinWorkspaceList workspaces = {0};
+static uint32_t workspaces_version = 0;
 
 void workspaces_init(int zurin_fd) {
   (void)zurin_fd;
@@ -24,10 +25,28 @@ void workspaces_update(void) {
       return;
     }
 
+    // Only bump the version when the drawn state (id + active flag)
+    // actually changes, so an idle bar can skip the redraw.
+    bool changed = new_list.count != workspaces.count;
+    if (!changed) {
+      for (int i = 0; i < new_list.count; i++) {
+        if (new_list.items[i].id != workspaces.items[i].id ||
+            new_list.items[i].active != workspaces.items[i].active) {
+          changed = true;
+          break;
+        }
+      }
+    }
+
     zurin_free_workspaces(&workspaces);
     workspaces = new_list;
+
+    if (changed)
+      workspaces_version++;
   }
 }
+
+uint32_t workspaces_get_version(void) { return workspaces_version; }
 
 void workspaces_draw(ZbarRender *r, int x, int y, int height) {
   int count = 10;

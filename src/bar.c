@@ -330,6 +330,116 @@ static void bar_update_tooltips(ZbarBar *bar) {
     tooltip_set(text, rx, 0, rw, layout.bar_h);
 }
 
+// --- Change tracking ---
+//
+// Snapshot of everything that is drawn; comparing against it each tick
+// lets the bar mark only the widget rects that changed instead of
+// repainting at a fixed cadence.
+
+typedef struct {
+  char clock_time[64];
+  char clock_date[64];
+  char title[256];
+  char integrations[1024];
+  int volume;
+  int volume_muted;
+  int battery_percent;
+  int battery_state;
+  int network_status;
+  char network_iface[32];
+  uint32_t workspaces_version;
+  char tooltip[TOOLTIP_MAX_LEN];
+  bool initialized;
+} BarSnapshot;
+
+static BarSnapshot bar_snapshot;
+
+static void bar_snapshot_store(void) {
+  snprintf(bar_snapshot.clock_time, sizeof(bar_snapshot.clock_time), "%s",
+           clock_get_time());
+  snprintf(bar_snapshot.clock_date, sizeof(bar_snapshot.clock_date), "%s",
+           clock_get_date());
+  snprintf(bar_snapshot.title, sizeof(bar_snapshot.title), "%s",
+           window_title_get());
+  snprintf(bar_snapshot.integrations, sizeof(bar_snapshot.integrations), "%s",
+           integrations_get_text());
+  bar_snapshot.volume = volume_get();
+  bar_snapshot.volume_muted = volume_is_muted();
+  bar_snapshot.battery_percent = battery_get_percent();
+  bar_snapshot.battery_state = (int)battery_get_state();
+  bar_snapshot.network_status = (int)network_get_status();
+  snprintf(bar_snapshot.network_iface, sizeof(bar_snapshot.network_iface),
+           "%s", network_get_interface());
+  bar_snapshot.workspaces_version = workspaces_get_version();
+  snprintf(bar_snapshot.tooltip, sizeof(bar_snapshot.tooltip), "%s",
+           tooltip_get_text());
+}
+
+static void bar_mark_changes(ZbarBar *bar) {
+  if (!bar->renderer)
+    return;
+
+  BarLayout layout = bar_compute_layout(bar);
+
+  if (!bar_snapshot.initialized) {
+    render_mark_full_redraw(bar->renderer);
+    bar_snapshot_store();
+    bar_snapshot.initialized = true;
+    return;
+  }
+
+  if (strcmp(clock_get_time(), bar_snapshot.clock_time) != 0 ||
+      strcmp(clock_get_date(), bar_snapshot.clock_date) != 0) {
+    render_mark_dirty(bar->renderer, layout.clock_x, 0, layout.clock_w,
+                      layout.bar_h);
+  }
+
+  if (layout.title_w > 0 &&
+      strcmp(window_title_get(), bar_snapshot.title) != 0) {
+    render_mark_dirty(bar->renderer, layout.title_x, 0, layout.title_w,
+                      layout.bar_h);
+  }
+
+  if (strcmp(integrations_get_text(), bar_snapshot.integrations) != 0) {
+    render_mark_dirty(bar->renderer, layout.integrations_x, 0,
+                      layout.integrations_w, layout.bar_h);
+  }
+
+  if (volume_get() != bar_snapshot.volume ||
+      volume_is_muted() != bar_snapshot.volume_muted) {
+    render_mark_dirty(bar->renderer, layout.volume_x, 0, layout.volume_w,
+                      layout.bar_h);
+    if (volume_is_open() && layout.popup_x != -1)
+      render_mark_dirty(bar->renderer, layout.popup_x, layout.bar_h,
+                        layout.popup_w, bar->height - layout.bar_h);
+  }
+
+  if (battery_get_percent() != bar_snapshot.battery_percent ||
+      (int)battery_get_state() != bar_snapshot.battery_state) {
+    render_mark_dirty(bar->renderer, layout.battery_x, 0, layout.battery_w,
+                      layout.bar_h);
+  }
+
+  if ((int)network_get_status() != bar_snapshot.network_status ||
+      strcmp(network_get_interface(), bar_snapshot.network_iface) != 0) {
+    render_mark_dirty(bar->renderer, layout.network_x, 0, layout.network_w,
+                      layout.bar_h);
+  }
+
+  if (workspaces_get_version() != bar_snapshot.workspaces_version) {
+    render_mark_dirty(bar->renderer, layout.workspaces_x, 0,
+                      workspaces_get_width(), layout.bar_h);
+  }
+
+  if (bar->height > layout.bar_h &&
+      strcmp(tooltip_get_text(), bar_snapshot.tooltip) != 0) {
+    render_mark_dirty(bar->renderer, 0, layout.bar_h, bar->width,
+                      bar->height - layout.bar_h);
+  }
+
+  bar_snapshot_store();
+}
+
 // --- Layer Shell Events ---
 static void layer_surface_configure(void *data,
                                     struct zwlr_layer_surface_v1 *layer_surface,
@@ -768,17 +878,15 @@ int bar_run(ZbarBar *bar) {
       battery_update();
       integrations_update();
 
-      // TODO(commit 16): mark only the changed widget rects. For now the
-      // tick still repaints everything, but the surface is damaged with
-      // the dirty bounds instead of the full buffer.
-      if (bar->renderer)
-        render_mark_full_redraw(bar->renderer);
-
       // Tooltips: pick the hovered widget and advance the hover timer,
       // then resize the surface if the tooltip became (in)visible.
       bar_update_tooltips(bar);
       int elapsed_ms = diff_ms > 250 ? 250 : (int)diff_ms;
       tooltip_update(bar->pointer_x, bar->pointer_y, elapsed_ms);
+
+      // Mark the widgets whose displayed value changed; an idle bar
+      // produces no damage and bar_redraw() skips the commit.
+      bar_mark_changes(bar);
 
       int target_h = bar_desired_height(bar);
       if (bar->height != target_h) {
