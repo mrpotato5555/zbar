@@ -524,6 +524,11 @@ void bar_redraw(ZbarBar *bar) {
   if (!bar->renderer)
     return;
 
+  // Load the configured font before measuring any text (clock width,
+  // popup anchors): previously the first frame measured with no face
+  // loaded and got a width of 0.
+  render_set_font(bar->renderer, bar->config->appearance.font);
+
   BarLayout layout = bar_compute_layout(bar);
   int bar_h = layout.bar_h;
 
@@ -573,8 +578,6 @@ void bar_redraw(ZbarBar *bar) {
       render_rect(bar->renderer, 0, bar_h - b_w, bar->width, b_w, b_col);
     }
   }
-
-  render_set_font(bar->renderer, bar->config->appearance.font);
 
   workspaces_draw(bar->renderer, layout.workspaces_x, 0, bar_h);
   window_title_draw(bar->renderer, layout.title_x, 0, layout.title_w, bar_h);
