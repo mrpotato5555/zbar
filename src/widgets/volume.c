@@ -1,10 +1,27 @@
 #include "widgets/volume.h"
+#include "proc.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static int current_volume = 0;
 static int is_muted = 0;
+
+// Run a pactl command in the background: volume changes are reflected
+// locally (optimistic update) so the event loop never waits on it.
+static void spawn_pactl(char *const argv[]) {
+  if (proc_spawn_detached(argv) != 0)
+    fprintf(stderr, "zbar: failed to run %s\n", argv[0]);
+}
+
+static void pactl_set_volume(int value) {
+  char vol_buf[16];
+  snprintf(vol_buf, sizeof(vol_buf), "%d%%", value);
+  char *argv[] = {"pactl",          "set-sink-volume", "@DEFAULT_SINK@",
+                  vol_buf,          NULL};
+  spawn_pactl(argv);
+  current_volume = value;
+}
 
 int volume_init(void) {
   volume_update();
@@ -85,13 +102,7 @@ void volume_slider_click(int x, int y, int slider_x, int slider_width) {
       pct = 0;
     if (pct > 1)
       pct = 1;
-    int new_vol = (int)(pct * 100);
-
-    char cmd[64];
-    snprintf(cmd, sizeof(cmd), "pactl set-sink-volume @DEFAULT_SINK@ %d%%",
-             new_vol);
-    system(cmd);
-    volume_update();
+    pactl_set_volume((int)(pct * 100));
   }
 }
 
@@ -124,8 +135,9 @@ void volume_draw(ZbarRender *r, int x, int y, int height) {
 }
 
 void volume_toggle_mute(void) {
-  system("pactl set-sink-mute @DEFAULT_SINK@ toggle");
-  volume_update();
+  char *argv[] = {"pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle", NULL};
+  spawn_pactl(argv);
+  is_muted = !is_muted;
 }
 
 void volume_set(int value) {
@@ -133,11 +145,7 @@ void volume_set(int value) {
     value = 0;
   if (value > 150)
     value = 150;
-  char cmd[64];
-  snprintf(cmd, sizeof(cmd), "pactl set-sink-volume @DEFAULT_SINK@ %d%%",
-           value);
-  system(cmd);
-  volume_update();
+  pactl_set_volume(value);
 }
 
 void volume_scroll(int delta) {
@@ -148,9 +156,5 @@ void volume_scroll(int delta) {
   if (new_vol > 150)
     new_vol = 150;
 
-  char cmd[64];
-  snprintf(cmd, sizeof(cmd), "pactl set-sink-volume @DEFAULT_SINK@ %d%%",
-           new_vol);
-  system(cmd);
-  volume_update();
+  pactl_set_volume(new_vol);
 }
