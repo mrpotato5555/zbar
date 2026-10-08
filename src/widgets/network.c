@@ -23,7 +23,7 @@ static void detect_interface(void) {
     }
 
     // Check if interface is up
-    char path[128];
+    char path[320];
     snprintf(path, sizeof(path), "/sys/class/net/%s/operstate", entry->d_name);
     FILE *fp = fopen(path, "r");
     if (fp) {

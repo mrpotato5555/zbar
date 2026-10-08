@@ -25,13 +25,13 @@ const char *clock_get_time(void) { return time_str; }
 const char *clock_get_date(void) { return date_str; }
 
 int clock_get_width(ZbarRender *r) {
-  char full_text[128];
+  char full_text[160];
   snprintf(full_text, sizeof(full_text), "%s -- %s", time_str, date_str);
   return render_text_width(r, full_text) + 20;
 }
 
 void clock_draw(ZbarRender *r, int x, int y, int height) {
-  char full_text[128];
+  char full_text[160];
   snprintf(full_text, sizeof(full_text), "%s -- %s", time_str, date_str);
 
   int cy = y + (height / 2) + 4;
@@ -105,7 +105,7 @@ void clock_draw_calendar(ZbarRender *r, int x, int y, int width, int height) {
                   0xFF336699);
     }
 
-    char day_str[8];
+    char day_str[16];
     snprintf(day_str, sizeof(day_str), "%d", day);
     int txt_w = render_text_width(r, day_str);
     render_text(r, dx + (col_width - txt_w) / 2, dy, day_str, 0xFFFFFFFF);

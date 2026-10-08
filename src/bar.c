@@ -465,6 +465,7 @@ static void layer_surface_configure(void *data,
 
 static void layer_surface_closed(void *data,
                                  struct zwlr_layer_surface_v1 *layer_surface) {
+  (void)layer_surface;
   ZbarBar *bar = data;
   bar->running = false;
 }
@@ -478,6 +479,9 @@ static const struct zwlr_layer_surface_v1_listener layer_surface_listener = {
 static void pointer_enter(void *data, struct wl_pointer *pointer,
                           uint32_t serial, struct wl_surface *surface,
                           wl_fixed_t surface_x, wl_fixed_t surface_y) {
+  (void)pointer;
+  (void)serial;
+  (void)surface;
   ZbarBar *bar = data;
   bar->pointer_x = wl_fixed_to_int(surface_x);
   bar->pointer_y = wl_fixed_to_int(surface_y);
@@ -485,6 +489,9 @@ static void pointer_enter(void *data, struct wl_pointer *pointer,
 
 static void pointer_leave(void *data, struct wl_pointer *pointer,
                           uint32_t serial, struct wl_surface *surface) {
+  (void)pointer;
+  (void)serial;
+  (void)surface;
   ZbarBar *bar = data;
   bar->pointer_x = -1;
   bar->pointer_y = -1;
@@ -493,6 +500,8 @@ static void pointer_leave(void *data, struct wl_pointer *pointer,
 static void pointer_motion(void *data, struct wl_pointer *pointer,
                            uint32_t time, wl_fixed_t surface_x,
                            wl_fixed_t surface_y) {
+  (void)pointer;
+  (void)time;
   ZbarBar *bar = data;
   bar->pointer_x = wl_fixed_to_int(surface_x);
   bar->pointer_y = wl_fixed_to_int(surface_y);
@@ -501,6 +510,9 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 static void pointer_button(void *data, struct wl_pointer *pointer,
                            uint32_t serial, uint32_t time, uint32_t button,
                            uint32_t state) {
+  (void)pointer;
+  (void)serial;
+  (void)time;
   ZbarBar *bar = data;
   // Widget layout helpers dereference the renderer, so bail out when no
   // buffer has been created yet (or after a failed resize).
@@ -625,9 +637,7 @@ static const struct wl_pointer_listener pointer_listener = {
     .axis = pointer_axis,
 };
 
-// --- Seat & Registry (omitted boilerplate same as before, simplified for
-// prompt) ... Wait, I must provide full file or it breaks. Copied previous
-// logic.
+// --- Seat & Registry ---
 
 static void seat_capabilities(void *data, struct wl_seat *seat,
                               uint32_t capabilities) {
@@ -637,13 +647,18 @@ static void seat_capabilities(void *data, struct wl_seat *seat,
     wl_pointer_add_listener(bar->pointer, &pointer_listener, bar);
   }
 }
-static void seat_name(void *data, struct wl_seat *seat, const char *name) {}
+static void seat_name(void *data, struct wl_seat *seat, const char *name) {
+  (void)data;
+  (void)seat;
+  (void)name;
+}
 static const struct wl_seat_listener seat_listener = {
     .capabilities = seat_capabilities, .name = seat_name};
 
 static void registry_global(void *data, struct wl_registry *registry,
                             uint32_t name, const char *interface,
                             uint32_t version) {
+  (void)version;
   ZbarBar *bar = data;
   if (strcmp(interface, wl_compositor_interface.name) == 0) {
     bar->compositor =
@@ -663,7 +678,11 @@ static void registry_global(void *data, struct wl_registry *registry,
   }
 }
 static void registry_global_remove(void *data, struct wl_registry *registry,
-                                   uint32_t name) {}
+                                   uint32_t name) {
+  (void)data;
+  (void)registry;
+  (void)name;
+}
 static const struct wl_registry_listener registry_listener = {
     .global = registry_global, .global_remove = registry_global_remove};
 

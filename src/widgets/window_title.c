@@ -24,6 +24,7 @@ const char *window_title_get(void) {
 }
 
 void window_title_draw(ZbarRender *r, int x, int y, int max_width, int height) {
+  (void)max_width;
   const char *title = window_title_get();
   if (!title || strlen(title) == 0)
     return;

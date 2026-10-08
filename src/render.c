@@ -193,8 +193,6 @@ void render_circle(ZbarRender *r, int cx, int cy, int radius, uint32_t color,
   int y1 = cy + radius + 1;
 
   double r_sq = radius * radius;
-  double r_inner_sq =
-      (radius - 1.0) * (radius - 1.0); // For stroke thickness ~1px
 
   for (int y = y0; y <= y1; y++) {
     for (int x = x0; x <= x1; x++) {
@@ -303,7 +301,7 @@ int render_set_font(ZbarRender *r, const char *font_name) {
     if (*endptr == '\0' && parsed_size > 0) {
       size = (int)parsed_size;
       int name_len = last_space - font_name;
-      if (name_len >= sizeof(name))
+      if ((size_t)name_len >= sizeof(name))
         name_len = sizeof(name) - 1;
       strncpy(name, font_name, name_len);
       name[name_len] = '\0';
@@ -462,7 +460,6 @@ int render_text(ZbarRender *r, int x, int y, const char *text, uint32_t color) {
     // Cache miss - load glyph from font
     FT_Face active_face = r->ft_face;
     bool glyph_loaded = false;
-    bool is_color = false;
 
     if (!FT_Load_Char(r->ft_face, cp, FT_LOAD_RENDER)) {
       glyph_loaded = true;
@@ -475,7 +472,6 @@ int render_text(ZbarRender *r, int x, int y, const char *text, uint32_t color) {
                              FT_LOAD_RENDER | FT_LOAD_COLOR)) {
       active_face = r->ft_face_fallback;
       glyph_loaded = true;
-      is_color = true;
     }
 
     if (!glyph_loaded)
