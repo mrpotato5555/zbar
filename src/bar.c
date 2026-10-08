@@ -21,6 +21,12 @@
 #include <time.h>
 #include <unistd.h>
 
+// Popup content dimensions (drawn below the bar area)
+#define CALENDAR_WIDTH 260
+#define CALENDAR_HEIGHT 200
+#define VOLUME_POPUP_WIDTH 260
+#define VOLUME_POPUP_HEIGHT 40
+
 struct ZbarBar {
   ZbarConfig *config;
   struct wl_display *display;
@@ -168,9 +174,11 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
   if (!bar->renderer)
     return;
 
+  int bar_h = bar->config->appearance.height;
+
   if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
     if (button == BTN_LEFT) {
-      if (bar->pointer_y < 30) {
+      if (bar->pointer_y < bar_h) {
         // --- Bar Area Clicks ---
         // Workspaces (Left)
         int ws_x = 20;
@@ -233,22 +241,23 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
       }
 
       // --- Resize Logic Check ---
-      int target_h = 30;
+      int target_h = bar_h;
       if (clock_is_open())
-        target_h = 230;
+        target_h = bar_h + CALENDAR_HEIGHT;
       else if (volume_is_open())
-        target_h = 80;
+        target_h = bar_h + VOLUME_POPUP_HEIGHT;
 
       if (bar->height != target_h) {
         zwlr_layer_surface_v1_set_size(bar->layer_surface, bar->width,
                                        target_h);
-        zwlr_layer_surface_v1_set_exclusive_zone(bar->layer_surface, 30);
+        zwlr_layer_surface_v1_set_exclusive_zone(
+            bar->layer_surface, bar_h + bar->config->appearance.gaps_out);
         wl_surface_commit(bar->surface);
       } else {
         bar_redraw(bar);
       }
     } else if (button == BTN_RIGHT) {
-      if (bar->pointer_y < 30) {
+      if (bar->pointer_y < bar_h) {
         int center_x = bar->width / 2;
         int integ_w = 400;
         int integ_x = center_x - 200;
@@ -276,7 +285,8 @@ static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
   if (!bar->renderer)
     return;
 
-  if (bar->pointer_y >= 0 && bar->pointer_y < 30) {
+  if (bar->pointer_y >= 0 &&
+      bar->pointer_y < bar->config->appearance.height) {
     // Calculate volume widget position (same logic as bar_redraw)
     int x_right = bar->width - 20;
     int clock_w = clock_get_width(bar->renderer);
@@ -427,13 +437,15 @@ void bar_redraw(ZbarBar *bar) {
   if (!bar->renderer)
     return;
 
+  int bar_h = bar->config->appearance.height;
+
   render_clear(bar->renderer, 0x00000000);
 
   // Bar background: RGB from the config, alpha from background_opacity.
   uint32_t bg_rgb = bar->config->appearance.background_color & 0x00FFFFFF;
   uint32_t bg_alpha =
       (uint32_t)(bar->config->appearance.background_opacity * 255 / 100);
-  render_rect(bar->renderer, 0, 0, bar->width, 30,
+  render_rect(bar->renderer, 0, 0, bar->width, bar_h,
               (bg_alpha << 24) | bg_rgb);
 
   int popup_x = -1, popup_w = -1;
@@ -447,10 +459,10 @@ void bar_redraw(ZbarBar *bar) {
   int vol_w_ref = volume_get_width();
   int vol_x_ref = x_right_ref - vol_w_ref;
 
-  if (bar->height > 30) {
+  if (bar->height != bar_h && bar->height > bar_h) {
     if (clock_is_open()) {
-      int cal_w = 260;
-      int cal_h = 200;
+      int cal_w = CALENDAR_WIDTH;
+      int cal_h = CALENDAR_HEIGHT;
       int cal_x = clock_x_ref + clock_w_ref - cal_w;
       if (cal_x < 0)
         cal_x = 0;
@@ -458,10 +470,10 @@ void bar_redraw(ZbarBar *bar) {
       popup_x = cal_x;
       popup_w = cal_w;
 
-      clock_draw_calendar(bar->renderer, cal_x, 30, cal_w, cal_h);
+      clock_draw_calendar(bar->renderer, cal_x, bar_h, cal_w, cal_h);
     } else if (volume_is_open()) {
-      int slider_w = 260;
-      int slider_h = 40;
+      int slider_w = VOLUME_POPUP_WIDTH;
+      int slider_h = VOLUME_POPUP_HEIGHT;
       int slider_x = vol_x_ref + vol_w_ref - slider_w + 30;
       if (slider_x > bar->width - slider_w)
         slider_x = bar->width - slider_w;
@@ -469,7 +481,7 @@ void bar_redraw(ZbarBar *bar) {
       popup_x = slider_x;
       popup_w = slider_w;
 
-      volume_draw_slider(bar->renderer, slider_x, 30, slider_w, slider_h);
+      volume_draw_slider(bar->renderer, slider_x, bar_h, slider_w, slider_h);
     }
   }
 
@@ -478,29 +490,28 @@ void bar_redraw(ZbarBar *bar) {
     int b_w = bar->config->appearance.border_width;
 
     render_rect(bar->renderer, 0, 0, bar->width, b_w, b_col);
-    render_rect(bar->renderer, 0, 0, b_w, 30, b_col);
-    render_rect(bar->renderer, bar->width - b_w, 0, b_w, 30, b_col);
+    render_rect(bar->renderer, 0, 0, b_w, bar_h, b_col);
+    render_rect(bar->renderer, bar->width - b_w, 0, b_w, bar_h, b_col);
 
     if (popup_x != -1) {
       if (popup_x > 0)
-        render_rect(bar->renderer, 0, 30 - b_w, popup_x, b_w, b_col);
+        render_rect(bar->renderer, 0, bar_h - b_w, popup_x, b_w, b_col);
       int right_seg_start = popup_x + popup_w;
       if (right_seg_start < bar->width)
-        render_rect(bar->renderer, right_seg_start, 30 - b_w,
+        render_rect(bar->renderer, right_seg_start, bar_h - b_w,
                     bar->width - right_seg_start, b_w, b_col);
 
-      render_rect(bar->renderer, popup_x, 30, b_w, bar->height - 30, b_col);
-      render_rect(bar->renderer, popup_x + popup_w - b_w, 30, b_w,
-                  bar->height - 30, b_col);
+      render_rect(bar->renderer, popup_x, bar_h, b_w, bar->height - bar_h,
+                  b_col);
+      render_rect(bar->renderer, popup_x + popup_w - b_w, bar_h, b_w,
+                  bar->height - bar_h, b_col);
       render_rect(bar->renderer, popup_x, bar->height - b_w, popup_w, b_w,
                   b_col);
 
     } else {
-      render_rect(bar->renderer, 0, 30 - b_w, bar->width, b_w, b_col);
+      render_rect(bar->renderer, 0, bar_h - b_w, bar->width, b_w, b_col);
     }
   }
-
-  int bar_h = 30;
 
   render_set_font(bar->renderer, bar->config->appearance.font);
 
