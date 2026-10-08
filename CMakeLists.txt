@@ -16,7 +16,6 @@ pkg_check_modules(WAYLAND REQUIRED wayland-client)
 pkg_check_modules(PIXMAN REQUIRED pixman-1)
 pkg_check_modules(FREETYPE REQUIRED freetype2)
 pkg_check_modules(FONTCONFIG REQUIRED fontconfig)
-pkg_check_modules(PULSE REQUIRED libpulse)
 
 # Wayland Protocols
 find_program(WAYLAND_SCANNER wayland-scanner)
@@ -70,7 +69,6 @@ include_directories(
     ${PIXMAN_INCLUDE_DIRS}
     ${FREETYPE_INCLUDE_DIRS}
     ${FONTCONFIG_INCLUDE_DIRS}
-    ${PULSE_INCLUDE_DIRS}
 )
 
 # Source files
@@ -106,7 +104,6 @@ target_link_libraries(zbar
     ${PIXMAN_LIBRARIES}
     ${FREETYPE_LIBRARIES}
     ${FONTCONFIG_LIBRARIES}
-    ${PULSE_LIBRARIES}
     ${M_LIB}
 )
 
