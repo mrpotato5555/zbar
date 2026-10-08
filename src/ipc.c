@@ -1,5 +1,6 @@
 #include "ipc.h"
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -165,53 +166,149 @@ char *zurin_command(int fd, const char *cmd) {
   return buf;
 }
 
-static char *json_get_string(const char *json, const char *key) {
-  char search[128];
-  snprintf(search, sizeof(search), "\"%s\":\"", key);
+// Minimal JSON field extraction for the flat objects Zurin returns.
+// Finds "key" as an object key (not as a substring inside a string
+// value), tolerates whitespace around the colon and decodes the common
+// string escapes.
 
-  const char *start = strstr(json, search);
-  if (!start)
-    return NULL;
+static const char *json_skip_ws(const char *p) {
+  while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
+    p++;
+  return p;
+}
 
-  start += strlen(search);
-  const char *end = strchr(start, '"');
-  if (!end)
-    return NULL;
+static const char *json_value(const char *json, const char *key) {
+  size_t klen = strlen(key);
+  const char *p = json;
 
-  size_t len = end - start;
-  char *result = malloc(len + 1);
-  if (result) {
-    memcpy(result, start, len);
-    result[len] = '\0';
+  while ((p = strchr(p, '"')) != NULL) {
+    const char *k = p + 1;
+    size_t i = 0;
+    while (i < klen && k[i] == key[i])
+      i++;
+    if (i == klen && k[i] == '"') {
+      const char *colon = json_skip_ws(k + klen + 1);
+      if (*colon == ':')
+        return json_skip_ws(colon + 1);
+    }
+    p++;
   }
+  return NULL;
+}
+
+static int json_hex_digit(char c) {
+  if (c >= '0' && c <= '9')
+    return c - '0';
+  if (c >= 'a' && c <= 'f')
+    return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F')
+    return c - 'A' + 10;
+  return -1;
+}
+
+static void utf8_append(char *buf, size_t cap, size_t *used, uint32_t cp) {
+  if (*used + 4 >= cap)
+    return;
+  if (cp < 0x80) {
+    buf[(*used)++] = (char)cp;
+  } else if (cp < 0x800) {
+    buf[(*used)++] = (char)(0xC0 | (cp >> 6));
+    buf[(*used)++] = (char)(0x80 | (cp & 0x3F));
+  } else if (cp < 0x10000) {
+    buf[(*used)++] = (char)(0xE0 | (cp >> 12));
+    buf[(*used)++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+    buf[(*used)++] = (char)(0x80 | (cp & 0x3F));
+  } else {
+    buf[(*used)++] = (char)(0xF0 | (cp >> 18));
+    buf[(*used)++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+    buf[(*used)++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+    buf[(*used)++] = (char)(0x80 | (cp & 0x3F));
+  }
+}
+
+static char *json_get_string(const char *json, const char *key) {
+  const char *p = json_value(json, key);
+  if (!p || *p != '"')
+    return NULL;
+  p++;
+
+  size_t cap = strlen(p) + 1;
+  char *result = malloc(cap);
+  if (!result)
+    return NULL;
+  size_t used = 0;
+
+  while (*p && *p != '"') {
+    if (*p == '\\' && p[1]) {
+      p++;
+      char esc = *p++;
+      switch (esc) {
+      case '"':
+        result[used++] = '"';
+        break;
+      case '\\':
+        result[used++] = '\\';
+        break;
+      case '/':
+        result[used++] = '/';
+        break;
+      case 'b':
+        result[used++] = '\b';
+        break;
+      case 'f':
+        result[used++] = '\f';
+        break;
+      case 'n':
+        result[used++] = '\n';
+        break;
+      case 'r':
+        result[used++] = '\r';
+        break;
+      case 't':
+        result[used++] = '\t';
+        break;
+      case 'u': {
+        uint32_t cp = 0;
+        int ok = 1;
+        for (int i = 0; i < 4; i++) {
+          int d = json_hex_digit(p[i]);
+          if (d < 0) {
+            ok = 0;
+            break;
+          }
+          cp = (cp << 4) | (uint32_t)d;
+        }
+        if (ok) {
+          p += 4;
+          utf8_append(result, cap, &used, cp);
+        }
+        break;
+      }
+      default:
+        result[used++] = esc;
+        break;
+      }
+    } else {
+      result[used++] = *p++;
+    }
+  }
+
+  result[used] = '\0';
   return result;
 }
 
 static int json_get_int(const char *json, const char *key) {
-  char search[128];
-  snprintf(search, sizeof(search), "\"%s\":", key);
-
-  const char *start = strstr(json, search);
-  if (!start)
+  const char *p = json_value(json, key);
+  if (!p)
     return 0;
-
-  start += strlen(search);
-  return atoi(start);
+  return atoi(p);
 }
 
 static int json_get_bool(const char *json, const char *key) {
-  char search[128];
-  snprintf(search, sizeof(search), "\"%s\":", key);
-
-  const char *start = strstr(json, search);
-  if (!start)
+  const char *p = json_value(json, key);
+  if (!p)
     return 0;
-
-  start += strlen(search);
-  while (*start == ' ')
-    start++;
-
-  return strncmp(start, "true", 4) == 0;
+  return strncmp(p, "true", 4) == 0;
 }
 
 int zurin_get_workspaces(int fd, ZurinWorkspaceList *list) {
@@ -223,10 +320,10 @@ int zurin_get_workspaces(int fd, ZurinWorkspaceList *list) {
     return -1;
 
   int count = 0;
-  const char *p = response;
-  while ((p = strstr(p, "\"id\":")) != NULL) {
+  const char *scan = response;
+  while ((scan = json_value(scan, "id")) != NULL) {
     count++;
-    p++;
+    scan++;
   }
 
   if (count == 0) {
@@ -239,7 +336,7 @@ int zurin_get_workspaces(int fd, ZurinWorkspaceList *list) {
   list->items = calloc(count, sizeof(ZurinWorkspace));
   list->count = count;
 
-  p = response;
+  const char *p = response;
   for (int i = 0; i < count; i++) {
     const char *obj_start = strchr(p, '{');
     if (!obj_start)
