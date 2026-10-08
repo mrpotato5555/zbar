@@ -9,9 +9,11 @@ A minimalist and performant status bar written in C for Wayland compositors (wit
 - **Modular Widgets**:
   - Workspaces (interactive)
   - Window Title
-  - Python Integrations (dynamic output)
+  - Python Integrations (dynamic output, run in the background)
   - System Indicators (Volume, Network, Battery, Clock)
 - **Runtime Configuration**: TOML-based configuration for appearance and scripts
+- **Tooltips**: hover hints for the expanded content of each widget
+- **Configurable Opacity**: bar background alpha via `background_opacity`
 
 ## Dependencies
 
@@ -21,9 +23,15 @@ A minimalist and performant status bar written in C for Wayland compositors (wit
 |---------|-------------|
 | [wayland](https://wayland.freedesktop.org/) | Wayland core libraries |
 | [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols) | Wayland protocol definitions |
-| [libpulse](https://www.freedesktop.org/wiki/Software/PulseAudio/) | Audio system integration |
 | [python3](https://www.python.org/) | Required at runtime: plugin scripts run via `python3` |
 | [nerd-fonts](https://www.nerdfonts.com/) | Font support for icons and special characters |
+
+### Runtime tools (not linked at build time)
+
+| Tool | Description |
+|------|-------------|
+| `pactl` | Volume widget (PulseAudio or PipeWire's pulse layer) |
+| `busctl` | Used by the bundled music plugin (MPRIS in systemd) |
 
 ### Optional
 
@@ -80,6 +88,8 @@ gaps_out = 8
 border_width = 2
 border_color = "#1e3a5f"
 background_color = "#0a1628"
+# 0 = fully transparent, 100 = fully opaque (default)
+background_opacity = 100
 font = "Mononoki Nerd Font 11"
 
 [scripts]

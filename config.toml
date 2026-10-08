@@ -1,12 +1,23 @@
+# ZBar configuration
+# Installed to ~/.config/zbar/config.toml
+
 [appearance]
+# Bar height in pixels.
 height = 32
+# Gap between the bar and the screen edges.
 gaps_out = 8
+# Border thickness in pixels (0 disables the border).
 border_width = 2
+# Colors are #RRGGBB.
 border_color = "#1e3a5f"
 background_color = "#0a1628"
+# Background opacity: 0 = fully transparent, 100 = fully opaque.
 background_opacity = 100
+# Fontconfig pattern: "<family> <size>".
 font = "Mononoki Nerd Font 11"
 
 [scripts]
+# Plugin scripts, relative to ~/.config/zbar/scripts (or absolute paths).
+# Left click cycles through them; right click runs the script with --click.
 music = "music.py"
 weather = "weather.py"
