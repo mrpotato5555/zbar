@@ -29,6 +29,14 @@ const char *config_get_default_path(void) {
   return default_path;
 }
 
+static int clamp_int(int value, int min, int max) {
+  if (value < min)
+    return min;
+  if (value > max)
+    return max;
+  return value;
+}
+
 static void set_defaults(ZbarConfig *config) {
   config->appearance.height = 32;
   config->appearance.gaps_out = 8;
@@ -105,6 +113,14 @@ int config_load(ZbarConfig *config, const char *path) {
       config->appearance.font = val.u.s;
     }
   }
+
+  // Reject values that would break layout maths or buffer allocation.
+  config->appearance.height = clamp_int(config->appearance.height, 1, 256);
+  config->appearance.gaps_out = clamp_int(config->appearance.gaps_out, 0, 256);
+  config->appearance.border_width =
+      clamp_int(config->appearance.border_width, 0, 32);
+  config->appearance.background_opacity =
+      clamp_int(config->appearance.background_opacity, 0, 100);
 
   toml_table_t *scripts = toml_table_in(root, "scripts");
   if (scripts) {
