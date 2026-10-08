@@ -457,6 +457,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
             bar->layer_surface, bar_h + bar->config->appearance.gaps_out);
         wl_surface_commit(bar->surface);
       } else {
+        render_mark_full_redraw(bar->renderer);
         bar_redraw(bar);
       }
     } else if (button == BTN_RIGHT) {
@@ -493,6 +494,7 @@ static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
     int delta = wl_fixed_to_int(value);
     // Wayland: negative value = scroll up, positive = scroll down
     volume_scroll(delta < 0 ? 1 : -1);
+    render_mark_full_redraw(bar->renderer);
     bar_redraw(bar);
   }
 }
@@ -630,6 +632,11 @@ void bar_redraw(ZbarBar *bar) {
   if (!bar->renderer)
     return;
 
+  // Nothing changed since the last frame: skip the whole commit.
+  int dx, dy, dw, dh;
+  if (!render_get_dirty_bounds(bar->renderer, &dx, &dy, &dw, &dh))
+    return;
+
   // Load the configured font before measuring any text (clock width,
   // popup anchors): previously the first frame measured with no face
   // loaded and got a width of 0.
@@ -698,8 +705,9 @@ void bar_redraw(ZbarBar *bar) {
     tooltip_draw(bar->renderer);
 
   wl_surface_attach(bar->surface, bar->buffer, 0, 0);
-  wl_surface_damage(bar->surface, 0, 0, bar->width, bar->height);
+  wl_surface_damage(bar->surface, dx, dy, dw, dh);
   wl_surface_commit(bar->surface);
+  render_clear_dirty(bar->renderer);
 }
 
 int bar_run(ZbarBar *bar) {
@@ -759,6 +767,12 @@ int bar_run(ZbarBar *bar) {
       network_update();
       battery_update();
       integrations_update();
+
+      // TODO(commit 16): mark only the changed widget rects. For now the
+      // tick still repaints everything, but the surface is damaged with
+      // the dirty bounds instead of the full buffer.
+      if (bar->renderer)
+        render_mark_full_redraw(bar->renderer);
 
       // Tooltips: pick the hovered widget and advance the hover timer,
       // then resize the surface if the tooltip became (in)visible.

@@ -33,6 +33,7 @@ ZbarRender *render_create(uint32_t *buffer, int width, int height, int stride) {
                                       (uint32_t *)buffer, stride);
 
   r->ft_lib = ft_library;
+  r->full_redraw = true; // First frame must paint everything.
   return r;
 }
 
