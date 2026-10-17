@@ -1,5 +1,6 @@
 #include "bar.h"
 #include "config.h"
+#include "control.h"
 #include "render.h"
 #include "widgets/integrations.h"
 #include <signal.h>
@@ -9,7 +10,39 @@
 static ZbarBar *bar = NULL;
 static ZbarConfig config = {0};
 
+/* IPC hooks: bridge the control-socket commands to live bar state. */
+static void ipc_hook_redraw(void) {
+  if (bar)
+    bar_redraw(bar);
+}
+
+static void ipc_hook_apply(void) {
+  if (bar)
+    bar_apply_appearance(bar);
+}
+
+static void ipc_hook_visibility(int visible) {
+  if (bar)
+    bar_set_visible(bar, visible);
+}
+
+static int ipc_hook_get_visibility(void) { return bar ? bar_is_visible(bar) : 0; }
+
+static void ipc_hook_reload(void) { zbar_reload_requested = 1; }
+
+static void ipc_hook_notify(const char *text) {
+  if (bar)
+    bar_show_notify(bar, text);
+}
+
+static char *ipc_hook_widgets(void) { return bar ? bar_widgets_json(bar) : NULL; }
+
 static void handle_signal(int sig) {
+  if (sig == SIGHUP) {
+    // Reload request: bar_run() returns and main() re-reads the config file.
+    zbar_reload_requested = 1;
+    return;
+  }
   (void)sig;
   // Only set a flag: wayland teardown/roundtrips are not
   // async-signal-safe. bar_run() notices and returns.
@@ -23,6 +56,7 @@ int main(int argc, char *argv[]) {
   sa.sa_flags = 0; // no SA_RESTART: interrupt poll() promptly
   sigaction(SIGINT, &sa, NULL);
   sigaction(SIGTERM, &sa, NULL);
+  sigaction(SIGHUP, &sa, NULL);
 
   if (render_global_init() != 0)
     return 1;
@@ -66,6 +100,21 @@ int main(int argc, char *argv[]) {
   // as the compositor sends the layer-shell configure.
   integrations_init(&config.scripts);
 
+  // Control socket: wired to the live config/bar via hooks (best effort;
+  // the bar keeps working when the socket cannot be created).
+  ZbarControlHooks ipc_hooks = {
+      .config = &config,
+      .config_path = config_path,
+      .request_redraw = ipc_hook_redraw,
+      .apply_appearance = ipc_hook_apply,
+      .set_visibility = ipc_hook_visibility,
+      .get_visibility = ipc_hook_get_visibility,
+      .request_reload = ipc_hook_reload,
+      .show_notify = ipc_hook_notify,
+      .widgets_json = ipc_hook_widgets,
+  };
+  control_init(&ipc_hooks);
+
   bar = bar_create(&config);
   if (!bar) {
     fprintf(stderr, "Failed to create bar\n");
@@ -74,11 +123,40 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-  bar_run(bar);
+  // Main loop with SIGHUP reloads: zbar has no live config apply, so the bar
+  // is recreated from a freshly parsed config (the old config stays active
+  // when the new file fails to parse).
+  for (;;) {
+    int rc = bar_run(bar);
+    bar_destroy(bar);
+    bar = NULL;
+    if (rc != BAR_RUN_RELOAD)
+      break;
 
-  bar_destroy(bar);
-  bar = NULL;
+    zbar_reload_requested = 0;
+    ZbarConfig fresh = {0};
+    if (config_load(&fresh, config_path) != 0) {
+      fprintf(stderr, "zbar: reload failed, keeping the current config\n");
+    } else {
+      config_free(&config);
+      config = fresh;
+      integrations_cleanup();
+      integrations_init(&config.scripts);
+      control_emit_config_reloaded();
+      fprintf(stderr, "zbar: config reloaded from %s\n", config_path);
+    }
+
+    bar = bar_create(&config);
+    if (!bar) {
+      fprintf(stderr, "Failed to recreate bar after reload\n");
+      config_free(&config);
+      render_global_cleanup();
+      return 1;
+    }
+  }
+
   config_free(&config);
+  control_shutdown();
   render_global_cleanup();
   return 0;
 }
