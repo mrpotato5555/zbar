@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "bar.h"
+#include "control.h"
 #include "render.h"
 #include "tooltip.h"
 #include "widgets/battery.h"
@@ -50,6 +51,11 @@ struct ZbarBar {
   int width;
   int height;
   bool running;
+  bool visible;
+
+  /* Transient IPC notify overlay (agent -> human messages). */
+  char *notify_text;
+  struct timespec notify_until;
 
   struct wl_pointer *pointer;
   int pointer_x, pointer_y;
@@ -706,6 +712,7 @@ ZbarBar *bar_create(ZbarConfig *config) {
     return NULL;
   bar->config = config;
   bar->running = true;
+  bar->visible = true;
 
   bar->display = wl_display_connect(NULL);
   if (!bar->display) {
@@ -781,11 +788,12 @@ void bar_destroy(ZbarBar *bar) {
     wl_registry_destroy(bar->registry);
   if (bar->display)
     wl_display_disconnect(bar->display);
+  free(bar->notify_text);
   free(bar);
 }
 
 void bar_redraw(ZbarBar *bar) {
-  if (!bar->renderer)
+  if (!bar->renderer || !bar->visible)
     return;
 
   // Nothing changed since the last frame: skip the whole commit.
@@ -860,10 +868,136 @@ void bar_redraw(ZbarBar *bar) {
   if (!clock_is_open() && !volume_is_open())
     tooltip_draw(bar->renderer);
 
+  /* Transient notify overlay: replaces the whole bar until it expires. */
+  if (bar->notify_text) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    bool expired = now.tv_sec > bar->notify_until.tv_sec ||
+                   (now.tv_sec == bar->notify_until.tv_sec &&
+                    now.tv_nsec >= bar->notify_until.tv_nsec);
+    if (expired) {
+      free(bar->notify_text);
+      bar->notify_text = NULL;
+      render_mark_full_redraw(bar->renderer);
+    } else {
+      uint32_t bg = bar->config->appearance.background_color;
+      render_rect(bar->renderer, 0, 0, bar->width, bar_h,
+                  (0xFFu << 24) | (bg & 0x00FFFFFFu));
+      int tw = render_text_width(bar->renderer, bar->notify_text);
+      int tx = (bar->width - tw) / 2;
+      if (tx < 4)
+        tx = 4;
+      int ty = (bar_h - 16) / 2; /* approximate text height */
+      if (ty < 0)
+        ty = 0;
+      render_text(bar->renderer, tx, ty, bar->notify_text,
+                  bar->config->appearance.border_color);
+    }
+  }
+
   wl_surface_attach(bar->surface, bar->buffer, 0, 0);
   wl_surface_damage(bar->surface, dx, dy, dw, dh);
   wl_surface_commit(bar->surface);
   render_clear_dirty(bar->renderer);
+}
+
+/* ========================================================================== */
+/*                    IPC-facing state (visibility/notify/...)                */
+/* ========================================================================== */
+
+void bar_set_visible(ZbarBar *bar, int visible) {
+  if (!bar)
+    return;
+  int target = visible ? 1 : 0;
+  if (bar->visible == (bool)target)
+    return;
+  bar->visible = target;
+
+  if (!target) {
+    /* Hide: detach the buffer and reserve no exclusive zone. */
+    wl_surface_attach(bar->surface, NULL, 0, 0);
+    zwlr_layer_surface_v1_set_exclusive_zone(bar->layer_surface, 0);
+    wl_surface_commit(bar->surface);
+  } else {
+    bar_apply_appearance(bar);
+  }
+  control_emit_visibility_changed(target);
+}
+
+int bar_is_visible(ZbarBar *bar) { return bar && bar->visible ? 1 : 0; }
+
+void bar_apply_appearance(ZbarBar *bar) {
+  if (!bar)
+    return;
+  zwlr_layer_surface_v1_set_size(bar->layer_surface, 0,
+                                 bar->config->appearance.height);
+  zwlr_layer_surface_v1_set_margin(
+      bar->layer_surface, bar->config->appearance.gaps_out,
+      bar->config->appearance.gaps_out, 0, bar->config->appearance.gaps_out);
+  bar_apply_exclusive_zone(bar);
+  wl_surface_commit(bar->surface);
+  if (bar->renderer)
+    render_mark_full_redraw(bar->renderer);
+  bar_redraw(bar);
+}
+
+void bar_show_notify(ZbarBar *bar, const char *text) {
+  if (!bar || !text || !*text)
+    return;
+  free(bar->notify_text);
+  bar->notify_text = strdup(text);
+  clock_gettime(CLOCK_MONOTONIC, &bar->notify_until);
+  bar->notify_until.tv_sec += 3; /* fixed 3s display window */
+  render_mark_full_redraw(bar->renderer);
+  bar_redraw(bar);
+}
+
+static const char *battery_state_name(BatteryState state) {
+  switch (state) {
+  case BATTERY_CHARGING:
+    return "charging";
+  case BATTERY_FULL:
+    return "full";
+  default:
+    return "discharging";
+  }
+}
+
+static const char *network_status_name(NetworkStatus status) {
+  switch (status) {
+  case NETWORK_ETHERNET:
+    return "ethernet";
+  case NETWORK_WIFI_WEAK:
+    return "wifi-weak";
+  case NETWORK_WIFI_OK:
+    return "wifi-ok";
+  case NETWORK_WIFI_GOOD:
+    return "wifi-good";
+  case NETWORK_WIFI_EXCELLENT:
+    return "wifi-excellent";
+  default:
+    return "disconnected";
+  }
+}
+
+char *bar_widgets_json(ZbarBar *bar) {
+  (void)bar;
+  const char *time = clock_get_time();
+  const char *date = clock_get_date();
+  char *json = malloc(512);
+  if (!json)
+    return NULL;
+  snprintf(json, 512,
+           "{\"volume\":{\"level\":%d,\"muted\":%s},"
+           "\"battery\":{\"percent\":%d,\"state\":\"%s\"},"
+           "\"network\":{\"status\":\"%s\",\"signal\":%d,\"interface\":\"%s\"},"
+           "\"clock\":{\"time\":\"%s\",\"date\":\"%s\"}}",
+           volume_get(), volume_is_muted() ? "true" : "false",
+           battery_get_percent(), battery_state_name(battery_get_state()),
+           network_status_name(network_get_status()), network_get_signal(),
+           network_get_interface() ? network_get_interface() : "",
+           time ? time : "", date ? date : "");
+  return json;
 }
 
 int bar_run(ZbarBar *bar) {
@@ -873,7 +1007,7 @@ int bar_run(ZbarBar *bar) {
       wl_display_dispatch_pending(bar->display);
     wl_display_flush(bar->display);
 
-    struct pollfd fds[2];
+    struct pollfd fds[2 + 32];
     int nfds = 0;
     fds[nfds].fd = wl_display_get_fd(bar->display);
     fds[nfds].events = POLLIN;
@@ -888,6 +1022,11 @@ int bar_run(ZbarBar *bar) {
       nfds++;
     }
 
+    int ipc_start = nfds;
+    int ipc_count = control_fill_pollfds(
+        &fds[ipc_start], (int)(sizeof(fds) / sizeof(fds[0])) - nfds);
+    nfds += ipc_count;
+
     poll(fds, nfds, 100);
 
     // Only read the display when its own fd is ready: with a plugin fd
@@ -901,6 +1040,11 @@ int bar_run(ZbarBar *bar) {
 
     // Drain plugin output / completion notifications.
     integrations_poll();
+
+    // Serve IPC clients and enforce their idle timeouts.
+    if (ipc_count > 0)
+      control_process_pollfds(&fds[ipc_start], ipc_count);
+    control_tick();
 
     static struct timespec last = {0, 0};
     static bool volume_initialized = false;
@@ -935,14 +1079,22 @@ int bar_run(ZbarBar *bar) {
       // produces no damage and bar_redraw() skips the commit.
       bar_mark_changes(bar);
 
-      int target_h = bar_desired_height(bar);
-      if (bar->height != target_h) {
-        zwlr_layer_surface_v1_set_size(bar->layer_surface, bar->width,
-                                       target_h);
-        bar_apply_exclusive_zone(bar);
-        wl_surface_commit(bar->surface);
+      // Keep committing while a notify overlay is up so its expiry is seen.
+      if (bar->notify_text)
+        render_mark_full_redraw(bar->renderer);
+
+      if (!bar->visible) {
+        /* Hidden: keep widget state fresh, skip all surface work. */
       } else {
-        bar_redraw(bar);
+        int target_h = bar_desired_height(bar);
+        if (bar->height != target_h) {
+          zwlr_layer_surface_v1_set_size(bar->layer_surface, bar->width,
+                                         target_h);
+          bar_apply_exclusive_zone(bar);
+          wl_surface_commit(bar->surface);
+        } else {
+          bar_redraw(bar);
+        }
       }
       last = now;
     }

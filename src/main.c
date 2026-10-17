@@ -1,5 +1,6 @@
 #include "bar.h"
 #include "config.h"
+#include "control.h"
 #include "render.h"
 #include "widgets/integrations.h"
 #include <signal.h>
@@ -8,6 +9,33 @@
 
 static ZbarBar *bar = NULL;
 static ZbarConfig config = {0};
+
+/* IPC hooks: bridge the control-socket commands to live bar state. */
+static void ipc_hook_redraw(void) {
+  if (bar)
+    bar_redraw(bar);
+}
+
+static void ipc_hook_apply(void) {
+  if (bar)
+    bar_apply_appearance(bar);
+}
+
+static void ipc_hook_visibility(int visible) {
+  if (bar)
+    bar_set_visible(bar, visible);
+}
+
+static int ipc_hook_get_visibility(void) { return bar ? bar_is_visible(bar) : 0; }
+
+static void ipc_hook_reload(void) { zbar_reload_requested = 1; }
+
+static void ipc_hook_notify(const char *text) {
+  if (bar)
+    bar_show_notify(bar, text);
+}
+
+static char *ipc_hook_widgets(void) { return bar ? bar_widgets_json(bar) : NULL; }
 
 static void handle_signal(int sig) {
   if (sig == SIGHUP) {
@@ -72,6 +100,21 @@ int main(int argc, char *argv[]) {
   // as the compositor sends the layer-shell configure.
   integrations_init(&config.scripts);
 
+  // Control socket: wired to the live config/bar via hooks (best effort;
+  // the bar keeps working when the socket cannot be created).
+  ZbarControlHooks ipc_hooks = {
+      .config = &config,
+      .config_path = config_path,
+      .request_redraw = ipc_hook_redraw,
+      .apply_appearance = ipc_hook_apply,
+      .set_visibility = ipc_hook_visibility,
+      .get_visibility = ipc_hook_get_visibility,
+      .request_reload = ipc_hook_reload,
+      .show_notify = ipc_hook_notify,
+      .widgets_json = ipc_hook_widgets,
+  };
+  control_init(&ipc_hooks);
+
   bar = bar_create(&config);
   if (!bar) {
     fprintf(stderr, "Failed to create bar\n");
@@ -99,6 +142,7 @@ int main(int argc, char *argv[]) {
       config = fresh;
       integrations_cleanup();
       integrations_init(&config.scripts);
+      control_emit_config_reloaded();
       fprintf(stderr, "zbar: config reloaded from %s\n", config_path);
     }
 
@@ -112,6 +156,7 @@ int main(int argc, char *argv[]) {
   }
 
   config_free(&config);
+  control_shutdown();
   render_global_cleanup();
   return 0;
 }

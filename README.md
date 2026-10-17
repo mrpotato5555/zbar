@@ -76,13 +76,45 @@ zbar
 
 ### Reloading the config
 
-zbar re-reads `~/.config/zbar/config.toml` on `SIGHUP` (appearance and
-scripts; the bar is rebuilt in place). If the new file fails to parse, the
-current configuration stays active.
+zbar re-reads `~/.config/zbar/config.toml` on `SIGHUP` or via the control
+socket `reload` command (appearance and scripts; the bar is rebuilt in
+place). If the new file fails to parse, the current configuration stays
+active.
 
 ```bash
 kill -HUP "$(pidof zbar)"
 ```
+
+### Control socket (IPC)
+
+While running, zbar listens on `$XDG_RUNTIME_DIR/zbar.sock` (mode 0600 +
+`SO_PEERCRED`, one command per line, 5s idle timeout). Follows the same
+conventions as zurin's socket:
+
+| Command | Reply |
+| ------- | ----- |
+| `version` | `{"version":"0.2.0","protocol":1,"capabilities":[...]}` |
+| `status` | `visible`, `height`, config path, script names |
+| `get appearance [key]` | appearance values (colors as `#RRGGBB`/`#AARRGGBB`) |
+| `set appearance <key> <value>` | live change: `height`, `gaps_out`, `border_width`, `background_opacity`, `border_color`, `background_color`, `font` |
+| `scripts` | configured scripts (`name` -> resolved path) |
+| `widgets` | live widget state: `volume{level,muted}`, `battery{percent,state}`, `network{status,signal,interface}`, `clock{time,date}` |
+| `reload` | re-read the config file (same path as SIGHUP) |
+| `visibility show\|hide\|toggle` | hide/show the bar (hidden = buffer detached, no exclusive zone) |
+| `notify <text>` | centered overlay message for ~3s |
+| `subscribe [visibility config]` | streaming mode; events below |
+
+Events: `visibility_changed` `{visible}` · `config_reloaded`.
+
+```bash
+# quick manual check
+printf 'notify Build finished\n' | socat - UNIX-CONNECT:"$XDG_RUNTIME_DIR/zbar.sock"
+printf 'set appearance background_opacity 85\n' | socat - UNIX-CONNECT:"$XDG_RUNTIME_DIR/zbar.sock"
+```
+
+Runtime `set appearance` changes are not persisted: write them to the TOML
+(with `set appearance` they last until zbar exits) or use the zmcp
+`zbar_config_set` tool to patch the file and `zbar_reload` to apply it.
 
 ## Configuration
 

@@ -77,6 +77,7 @@ set(SOURCES
     src/config.c
     src/bar.c
     src/ipc.c
+    src/control.c
     src/json_util.c
     src/events.c
     src/render.c
@@ -170,4 +171,8 @@ if(ZBAR_BUILD_TESTS)
   add_executable(test_json tests/test_json.c src/json_util.c)
   target_include_directories(test_json PRIVATE include)
   add_test(NAME json_parser COMMAND test_json)
+
+  add_executable(test_control tests/test_control.c src/control.c)
+  target_include_directories(test_control PRIVATE include)
+  add_test(NAME control_socket COMMAND test_control)
 endif()
