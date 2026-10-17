@@ -10,6 +10,11 @@ static ZbarBar *bar = NULL;
 static ZbarConfig config = {0};
 
 static void handle_signal(int sig) {
+  if (sig == SIGHUP) {
+    // Reload request: bar_run() returns and main() re-reads the config file.
+    zbar_reload_requested = 1;
+    return;
+  }
   (void)sig;
   // Only set a flag: wayland teardown/roundtrips are not
   // async-signal-safe. bar_run() notices and returns.
@@ -23,6 +28,7 @@ int main(int argc, char *argv[]) {
   sa.sa_flags = 0; // no SA_RESTART: interrupt poll() promptly
   sigaction(SIGINT, &sa, NULL);
   sigaction(SIGTERM, &sa, NULL);
+  sigaction(SIGHUP, &sa, NULL);
 
   if (render_global_init() != 0)
     return 1;
@@ -74,10 +80,37 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-  bar_run(bar);
+  // Main loop with SIGHUP reloads: zbar has no live config apply, so the bar
+  // is recreated from a freshly parsed config (the old config stays active
+  // when the new file fails to parse).
+  for (;;) {
+    int rc = bar_run(bar);
+    bar_destroy(bar);
+    bar = NULL;
+    if (rc != BAR_RUN_RELOAD)
+      break;
 
-  bar_destroy(bar);
-  bar = NULL;
+    zbar_reload_requested = 0;
+    ZbarConfig fresh = {0};
+    if (config_load(&fresh, config_path) != 0) {
+      fprintf(stderr, "zbar: reload failed, keeping the current config\n");
+    } else {
+      config_free(&config);
+      config = fresh;
+      integrations_cleanup();
+      integrations_init(&config.scripts);
+      fprintf(stderr, "zbar: config reloaded from %s\n", config_path);
+    }
+
+    bar = bar_create(&config);
+    if (!bar) {
+      fprintf(stderr, "Failed to recreate bar after reload\n");
+      config_free(&config);
+      render_global_cleanup();
+      return 1;
+    }
+  }
+
   config_free(&config);
   render_global_cleanup();
   return 0;

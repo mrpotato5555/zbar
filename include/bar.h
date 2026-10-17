@@ -14,6 +14,14 @@ typedef struct ZbarBar ZbarBar;
 // a signal handler).
 extern volatile sig_atomic_t zbar_stop_requested;
 
+// Set to 1 by SIGHUP; bar_run() returns BAR_RUN_RELOAD so main can re-read
+// the config and start a fresh bar instance.
+extern volatile sig_atomic_t zbar_reload_requested;
+
+// bar_run() return codes
+#define BAR_RUN_STOP 0
+#define BAR_RUN_RELOAD 1
+
 // Create bar instance
 ZbarBar *bar_create(ZbarConfig *config);
 

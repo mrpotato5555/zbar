@@ -74,6 +74,16 @@ sudo make install
 zbar
 ```
 
+### Reloading the config
+
+zbar re-reads `~/.config/zbar/config.toml` on `SIGHUP` (appearance and
+scripts; the bar is rebuilt in place). If the new file fails to parse, the
+current configuration stays active.
+
+```bash
+kill -HUP "$(pidof zbar)"
+```
+
 ## Configuration
 
 The installer copies `config.toml` and the plugin scripts to
