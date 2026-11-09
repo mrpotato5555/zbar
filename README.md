@@ -39,7 +39,7 @@ A minimalist and performant status bar written in C for Wayland compositors (wit
 
 | Package | Description |
 |---------|-------------|
-| [zurin](https://git.vortexia.wiki/sandro/zurin) | Zurin compositor integration |
+| [zurin](https://git.vortexia.wiki/gabriel/zurin) | Zurin compositor integration |
 
 ### Build Tools
 
