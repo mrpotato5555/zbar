@@ -77,6 +77,11 @@ static void set_defaults(ZbarConfig *config) {
   config->appearance.background_color = config_parse_color("#000000");
   config->appearance.font = strdup("Monospace 14");
 
+  config->layout.margin = 20;
+  config->layout.widget_gap = 15;
+  config->layout.integrations_width = 400;
+  config->layout.title_x = 300;
+
   config->scripts.names = NULL;
   config->scripts.paths = NULL;
   config->scripts.count = 0;
@@ -162,6 +167,28 @@ int config_load(ZbarConfig *config, const char *path) {
       clamp_int(config->appearance.border_width, 0, 32);
   config->appearance.background_opacity =
       clamp_int(config->appearance.background_opacity, 0, 100);
+
+  /* [layout]: geometry knobs that used to be hard-coded in bar.c. */
+  toml_table_t *layout = toml_table_in(root, "layout");
+  if (layout) {
+    toml_datum_t val;
+
+    val = toml_int_in(layout, "margin");
+    if (val.ok)
+      config->layout.margin = clamp_int((int)val.u.i, 0, 1000);
+
+    val = toml_int_in(layout, "widget_gap");
+    if (val.ok)
+      config->layout.widget_gap = clamp_int((int)val.u.i, 0, 500);
+
+    val = toml_int_in(layout, "integrations_width");
+    if (val.ok)
+      config->layout.integrations_width = clamp_int((int)val.u.i, 0, 4096);
+
+    val = toml_int_in(layout, "title_x");
+    if (val.ok)
+      config->layout.title_x = clamp_int((int)val.u.i, 0, 4096);
+  }
 
   toml_table_t *scripts = toml_table_in(root, "scripts");
   if (scripts) {

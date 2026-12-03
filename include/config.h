@@ -13,6 +13,14 @@ typedef struct {
     char *font;
 } ZbarAppearance;
 
+/** Geometry knobs from the [layout] table. */
+typedef struct {
+    int margin;             // outer padding on both sides (px)
+    int widget_gap;         // gap between right-side widgets (px)
+    int integrations_width; // width reserved for plugin output (px)
+    int title_x;            // left edge of the window-title area (px)
+} ZbarLayout;
+
 typedef struct {
     char **names;
     char **paths;
@@ -21,6 +29,7 @@ typedef struct {
 
 typedef struct {
     ZbarAppearance appearance;
+    ZbarLayout layout;
     ZbarScripts scripts;
 } ZbarConfig;
 

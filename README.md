@@ -136,6 +136,16 @@ background_color = "#000000"
 background_opacity = 100
 font = "Mononoki Nerd Font 11"
 
+[layout]
+# Outer margin on both sides.
+margin = 20
+# Gap between the right-side widgets.
+widget_gap = 15
+# Width reserved for the plugin output, centred in the bar.
+integrations_width = 400
+# Left edge of the window-title area.
+title_x = 300
+
 [scripts]
 music = "music.py"
 weather = "weather.py"

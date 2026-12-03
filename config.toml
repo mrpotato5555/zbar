@@ -17,6 +17,13 @@ background_opacity = 100
 # Fontconfig pattern: "<family> <size>".
 font = "Mononoki Nerd Font 11"
 
+[layout]
+# Geometry of the bar contents (pixels).
+margin = 20
+widget_gap = 15
+integrations_width = 400
+title_x = 300
+
 [scripts]
 # Plugin scripts, relative to ~/.config/zbar/scripts (or absolute paths).
 # Left click cycles through them; right click runs the script with --click.

@@ -139,11 +139,7 @@ static void resize_buffer(ZbarBar *bar, int width, int height) {
 // handling and scroll handling all consume this, so they cannot drift
 // apart.
 
-#define BAR_MARGIN 20
-#define WIDGET_GAP 15
-#define INTEGRATIONS_WIDTH 400
 #define SLIDER_INSET 30
-#define TITLE_X 300
 
 typedef struct {
   int bar_h;
@@ -165,32 +161,33 @@ static BarLayout bar_compute_layout(ZbarBar *bar) {
   BarLayout l = {0};
   l.bar_h = bar->config->appearance.height;
 
-  l.workspaces_x = BAR_MARGIN;
+  const ZbarLayout *lo = &bar->config->layout;
+  l.workspaces_x = lo->margin;
 
-  l.integrations_w = INTEGRATIONS_WIDTH;
-  l.integrations_x = bar->width / 2 - INTEGRATIONS_WIDTH / 2;
+  l.integrations_w = lo->integrations_width;
+  l.integrations_x = bar->width / 2 - lo->integrations_width / 2;
 
-  l.title_x = TITLE_X;
-  l.title_w = bar->width / 2 - TITLE_X - INTEGRATIONS_WIDTH / 2;
+  l.title_x = lo->title_x;
+  l.title_w = bar->width / 2 - lo->title_x - lo->integrations_width / 2;
   if (l.title_w < 0)
     l.title_w = 0;
 
-  int x_right = bar->width - BAR_MARGIN;
+  int x_right = bar->width - lo->margin;
 
   l.clock_w = clock_get_width(bar->renderer);
   x_right -= l.clock_w;
   l.clock_x = x_right;
-  x_right -= BAR_MARGIN;
+  x_right -= lo->margin;
 
   l.battery_w = battery_get_width();
   x_right -= l.battery_w;
   l.battery_x = x_right;
-  x_right -= WIDGET_GAP;
+  x_right -= lo->widget_gap;
 
   l.network_w = network_get_width();
   x_right -= l.network_w;
   l.network_x = x_right;
-  x_right -= WIDGET_GAP;
+  x_right -= lo->widget_gap;
 
   l.volume_w = volume_get_width();
   x_right -= l.volume_w;
