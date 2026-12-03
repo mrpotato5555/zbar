@@ -980,21 +980,47 @@ static const char *network_status_name(NetworkStatus status) {
 
 char *bar_widgets_json(ZbarBar *bar) {
   (void)bar;
-  const char *time = clock_get_time();
-  const char *date = clock_get_date();
-  char *json = malloc(512);
-  if (!json)
-    return NULL;
-  snprintf(json, 512,
-           "{\"volume\":{\"level\":%d,\"muted\":%s},"
-           "\"battery\":{\"percent\":%d,\"state\":\"%s\"},"
-           "\"network\":{\"status\":\"%s\",\"signal\":%d,\"interface\":\"%s\"},"
-           "\"clock\":{\"time\":\"%s\",\"date\":\"%s\"}}",
-           volume_get(), volume_is_muted() ? "true" : "false",
-           battery_get_percent(), battery_state_name(battery_get_state()),
-           network_status_name(network_get_status()), network_get_signal(),
-           network_get_interface() ? network_get_interface() : "",
-           time ? time : "", date ? date : "");
+
+  /* Every string goes through json_escape(): the network interface name and
+   * the clock strings come from the system and a quote would corrupt the
+   * JSON consumed by zbar.sock clients. */
+  char *time_s = json_escape(clock_get_time());
+  char *date_s = json_escape(clock_get_date());
+  char *state_s = json_escape(battery_state_name(battery_get_state()));
+  char *status_s = json_escape(network_status_name(network_get_status()));
+  const char *iface = network_get_interface();
+  char *iface_s = json_escape(iface ? iface : "");
+
+  const char *fmt =
+      "{\"volume\":{\"level\":%d,\"muted\":%s},"
+      "\"battery\":{\"percent\":%d,\"state\":\"%s\"},"
+      "\"network\":{\"status\":\"%s\",\"signal\":%d,\"interface\":\"%s\"},"
+      "\"clock\":{\"time\":\"%s\",\"date\":\"%s\"}}";
+
+  int needed = snprintf(NULL, 0, fmt, volume_get(),
+                        volume_is_muted() ? "true" : "false",
+                        battery_get_percent(), state_s ? state_s : "",
+                        status_s ? status_s : "", network_get_signal(),
+                        iface_s ? iface_s : "", time_s ? time_s : "",
+                        date_s ? date_s : "");
+
+  char *json = NULL;
+  if (needed >= 0) {
+    json = malloc((size_t)needed + 1);
+    if (json) {
+      snprintf(json, (size_t)needed + 1, fmt, volume_get(),
+               volume_is_muted() ? "true" : "false", battery_get_percent(),
+               state_s ? state_s : "", status_s ? status_s : "",
+               network_get_signal(), iface_s ? iface_s : "",
+               time_s ? time_s : "", date_s ? date_s : "");
+    }
+  }
+
+  free(time_s);
+  free(date_s);
+  free(state_s);
+  free(status_s);
+  free(iface_s);
   return json;
 }
 
