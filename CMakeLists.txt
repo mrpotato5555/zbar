@@ -172,7 +172,8 @@ if(ZBAR_BUILD_TESTS)
   target_include_directories(test_json PRIVATE include)
   add_test(NAME json_parser COMMAND test_json)
 
-  add_executable(test_control tests/test_control.c src/control.c)
+  add_executable(test_control tests/test_control.c src/control.c src/config.c
+                            src/toml/toml.c src/json_util.c)
   target_include_directories(test_control PRIVATE include)
   add_test(NAME control_socket COMMAND test_control)
 endif()

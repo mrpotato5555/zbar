@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "bar.h"
 #include "control.h"
+#include "json_util.h"
 #include "render.h"
 #include "tooltip.h"
 #include "widgets/battery.h"

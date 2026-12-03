@@ -11,6 +11,7 @@
 #define _GNU_SOURCE
 
 #include "control.h"
+#include "json_util.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -49,52 +50,6 @@ static int fd_set_nonblock_cloexec(int fd);
 /* ========================================================================== */
 /*                                  Helpers                                   */
 /* ========================================================================== */
-
-/** Escape ", \ and control characters for JSON string values (malloc'd). */
-static char *json_escape(const char *s) {
-  if (!s)
-    s = "";
-  size_t cap = 64, n = 0;
-  char *out = malloc(cap);
-  if (!out)
-    return NULL;
-  for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-    const char *esc = NULL;
-    char hexbuf[8];
-    size_t esc_len = 0;
-    switch (*p) {
-    case '"': esc = "\\\""; esc_len = 2; break;
-    case '\\': esc = "\\\\"; esc_len = 2; break;
-    case '\n': esc = "\\n"; esc_len = 2; break;
-    case '\r': esc = "\\r"; esc_len = 2; break;
-    case '\t': esc = "\\t"; esc_len = 2; break;
-    default:
-      if (*p < 0x20) {
-        snprintf(hexbuf, sizeof(hexbuf), "\\u%04x", *p);
-        esc = hexbuf;
-        esc_len = 6;
-      }
-      break;
-    }
-    size_t add = esc ? esc_len : 1;
-    if (n + add + 1 > cap) {
-      cap = cap * 2 + 64;
-      char *tmp = realloc(out, cap);
-      if (!tmp) {
-        free(out);
-        return NULL;
-      }
-      out = tmp;
-    }
-    if (esc)
-      memcpy(out + n, esc, esc_len);
-    else
-      out[n] = (char)*p;
-    n += add;
-  }
-  out[n] = '\0';
-  return out;
-}
 
 static char *ctrl_asprintf(const char *fmt, ...) {
   va_list ap, ap2;

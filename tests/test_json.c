@@ -63,6 +63,17 @@ int main(void) {
   CHECK(json_count_key(list, "id") == 3);
   CHECK(json_count_key("[]", "id") == 0);
 
+  // json_escape(): quotes, backslashes and control characters.
+  char *escaped = json_escape("say \"hi\" \\ ok\n\t");
+  CHECK(escaped && strcmp(escaped, "say \\\"hi\\\" \\\\ ok\\n\\t") == 0);
+  free(escaped);
+  escaped = json_escape("plain");
+  CHECK(escaped && strcmp(escaped, "plain") == 0);
+  free(escaped);
+  escaped = json_escape("");
+  CHECK(escaped && escaped[0] == '\0');
+  free(escaped);
+
   if (failures == 0) {
     printf("test_json: all checks passed\n");
     return 0;
