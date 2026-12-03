@@ -27,6 +27,9 @@
 
 #define CONTROL_TIMEOUT_S 5
 #define CONTROL_BUF 2048
+/** Cap on queued output per client, mirroring zurin's IPC_MAX_REPLY. A
+ *  subscriber that stops reading is dropped instead of growing unbounded. */
+#define CONTROL_MAX_REPLY (1024 * 1024)
 
 typedef struct ControlClient {
   struct ControlClient *next;
@@ -119,6 +122,8 @@ static int client_send(ControlClient *c, const char *data) {
   size_t len = strlen(data);
   if (len == 0)
     return 0;
+  if (c->reply_len + len > CONTROL_MAX_REPLY)
+    return -1; /* slow reader: caller drops the client */
   char *tmp = realloc(c->reply, c->reply_len + len + 1);
   if (!tmp)
     return -1;
