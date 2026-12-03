@@ -1,11 +1,89 @@
 #include "widgets/workspaces.h"
 
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 static ZurinWorkspaceList workspaces = {0};
 static uint32_t workspaces_version = 0;
 
+/* Event subscription to zurin.sock: a workspace change pushes an event
+ * instead of being discovered by polling `workspaces` every 100 ms. */
+static int sub_fd = -1;
+static char sub_buf[4096];
+static size_t sub_len = 0;
+
+static void subscribe_events(void) {
+  if (sub_fd >= 0)
+    return;
+
+  int fd = zurin_connect();
+  if (fd < 0)
+    return;
+
+  char *reply = zurin_command(fd, "subscribe workspace open close move");
+  if (!reply || strncmp(reply, "OK", 2) != 0) {
+    free(reply);
+    close(fd);
+    return;
+  }
+  free(reply);
+
+  int flags = fcntl(fd, F_GETFL, 0);
+  if (flags >= 0)
+    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+  sub_fd = fd;
+}
+
 void workspaces_init(int zurin_fd) {
   (void)zurin_fd;
+  subscribe_events();
   workspaces_update();
+}
+
+int workspaces_poll_fd(void) { return sub_fd; }
+
+void workspaces_handle_events(void) {
+  if (sub_fd < 0)
+    return;
+
+  int events = 0;
+  for (;;) {
+    if (sub_len + 1 >= sizeof(sub_buf)) {
+      /* No newline in a full buffer: drop the partial line rather than
+       * growing without bound. */
+      sub_len = 0;
+    }
+    ssize_t n =
+        recv(sub_fd, sub_buf + sub_len, sizeof(sub_buf) - 1 - sub_len, 0);
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      if (errno == EAGAIN || errno == EWOULDBLOCK)
+        break;
+      close(sub_fd);
+      sub_fd = -1;
+      break;
+    }
+    if (n == 0) {
+      close(sub_fd);
+      sub_fd = -1;
+      break;
+    }
+    sub_len += (size_t)n;
+    sub_buf[sub_len] = '\0';
+    if (memchr(sub_buf, '\n', sub_len)) {
+      events = 1;
+      sub_len = 0; /* all subscribed events invalidate the cached list */
+    }
+  }
+
+  if (events)
+    workspaces_update();
 }
 
 void workspaces_update(void) {

@@ -1046,6 +1046,18 @@ int bar_run(ZbarBar *bar) {
       nfds++;
     }
 
+    /* Workspace events: subscribe instead of polling zurin every 100 ms.
+     * ws_index stays -1 when the subscription is unavailable. */
+    int ws_index = -1;
+    int ws_fd = workspaces_poll_fd();
+    if (ws_fd >= 0) {
+      ws_index = nfds;
+      fds[nfds].fd = ws_fd;
+      fds[nfds].events = POLLIN;
+      fds[nfds].revents = 0;
+      nfds++;
+    }
+
     int ipc_start = nfds;
     int ipc_count = control_fill_pollfds(
         &fds[ipc_start], (int)(sizeof(fds) / sizeof(fds[0])) - nfds);
@@ -1065,6 +1077,9 @@ int bar_run(ZbarBar *bar) {
     // Drain plugin output / completion notifications.
     integrations_poll();
 
+    if (ws_index >= 0 && (fds[ws_index].revents & (POLLIN | POLLHUP)))
+      workspaces_handle_events();
+
     // Serve IPC clients and enforce their idle timeouts.
     if (ipc_count > 0)
       control_process_pollfds(&fds[ipc_start], ipc_count);
@@ -1072,6 +1087,7 @@ int bar_run(ZbarBar *bar) {
 
     static struct timespec last = {0, 0};
     static bool volume_initialized = false;
+    static bool workspaces_initialized = false;
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
 
@@ -1086,7 +1102,16 @@ int bar_run(ZbarBar *bar) {
         volume_update();
         volume_initialized = true;
       }
-      workspaces_update();
+      if (!workspaces_initialized) {
+        // Subscribe to zurin workspace events on the first tick; the call
+        // also loads the initial list.
+        workspaces_init(-1);
+        workspaces_initialized = true;
+      } else if (workspaces_poll_fd() < 0) {
+        // Fallback only: re-subscribe and refresh while no event stream is
+        // available (compositor without `subscribe`, or a dropped socket).
+        workspaces_init(-1);
+      }
       window_title_update();
       clock_update();
       network_update();

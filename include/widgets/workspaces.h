@@ -12,6 +12,12 @@ void workspaces_init(int zurin_fd);
 // Update workspaces data
 void workspaces_update(void);
 
+// fd of the zurin event subscription, or -1 when only polling is available
+int workspaces_poll_fd(void);
+
+// Drain the event subscription and refresh the cached list on any event
+void workspaces_handle_events(void);
+
 // Monotonic counter bumped when the drawn state changes
 uint32_t workspaces_get_version(void);
 
