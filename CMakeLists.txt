@@ -176,4 +176,12 @@ if(ZBAR_BUILD_TESTS)
                             src/toml/toml.c src/json_util.c)
   target_include_directories(test_control PRIVATE include)
   add_test(NAME control_socket COMMAND test_control)
+
+  add_executable(test_color tests/test_color.c src/config.c src/toml/toml.c)
+  target_include_directories(test_color PRIVATE include)
+  add_test(NAME color_parser COMMAND test_color)
+
+  add_executable(test_config tests/test_config.c src/config.c src/toml/toml.c)
+  target_include_directories(test_config PRIVATE include)
+  add_test(NAME config_layout COMMAND test_config)
 endif()
