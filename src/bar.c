@@ -757,6 +757,10 @@ ZbarBar *bar_create(ZbarConfig *config) {
 void bar_destroy(ZbarBar *bar) {
   if (!bar)
     return;
+
+  /* Cancel any in-flight pactl query before tearing down the event loop. */
+  volume_cleanup();
+
   if (bar->renderer)
     render_destroy(bar->renderer);
   if (bar->buffer)
@@ -1058,6 +1062,13 @@ int bar_run(ZbarBar *bar) {
       nfds++;
     }
 
+    /* Volume queries (pactl) are asynchronous: their read ends join the
+     * poll set instead of blocking the UI in popen(). */
+    int vol_start = nfds;
+    int vol_count = volume_fill_pollfds(
+        &fds[vol_start], (int)(sizeof(fds) / sizeof(fds[0])) - nfds);
+    nfds += vol_count;
+
     int ipc_start = nfds;
     int ipc_count = control_fill_pollfds(
         &fds[ipc_start], (int)(sizeof(fds) / sizeof(fds[0])) - nfds);
@@ -1076,6 +1087,9 @@ int bar_run(ZbarBar *bar) {
 
     // Drain plugin output / completion notifications.
     integrations_poll();
+
+    // Drain finished pactl queries.
+    volume_poll();
 
     if (ws_index >= 0 && (fds[ws_index].revents & (POLLIN | POLLHUP)))
       workspaces_handle_events();

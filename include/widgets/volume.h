@@ -2,6 +2,7 @@
 #define ZBAR_WIDGETS_VOLUME_H
 
 #include "render.h"
+#include <poll.h>
 
 // Init
 int volume_init(void);
@@ -13,6 +14,11 @@ int volume_is_muted(void);
 
 // Update from system
 void volume_update(void);
+
+// Read ends of the in-flight pactl queries, for the bar's poll() set
+int volume_fill_pollfds(struct pollfd *fds, int max);
+// Drain query output and completion (once per event-loop iteration)
+void volume_poll(void);
 
 // Get width
 int volume_get_width(void);

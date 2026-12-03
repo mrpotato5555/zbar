@@ -7,6 +7,28 @@
 static int current_volume = 0;
 static int is_muted = 0;
 
+/* pactl queries run through ZbarProc (non-blocking read side integrated in
+ * the bar's poll loop). The old popen() blocked the UI thread for the whole
+ * round-trip whenever the bar refreshed. */
+static ZbarProc volume_proc;
+static ZbarProc mute_proc;
+
+static void volume_query_done(ZbarProc *p, void *user_data) {
+  (void)user_data;
+  char *pct = strstr(p->buf, "/");
+  if (pct) {
+    pct++;
+    while (*pct == ' ')
+      pct++;
+    current_volume = atoi(pct);
+  }
+}
+
+static void mute_query_done(ZbarProc *p, void *user_data) {
+  (void)user_data;
+  is_muted = strstr(p->buf, "yes") != NULL;
+}
+
 // Run a pactl command in the background: volume changes are reflected
 // locally (optimistic update) so the event loop never waits on it.
 static void spawn_pactl(char *const argv[]) {
@@ -28,35 +50,50 @@ int volume_init(void) {
   return 0;
 }
 
-void volume_cleanup(void) {}
-
 int volume_get(void) { return current_volume; }
 int volume_is_muted(void) { return is_muted; }
 
 void volume_update(void) {
-  FILE *fp = popen("pactl get-sink-volume @DEFAULT_SINK@", "r");
-  if (fp) {
-    char buf[256];
-    if (fgets(buf, sizeof(buf), fp)) {
-      char *pct = strstr(buf, "/");
-      if (pct) {
-        pct++;
-        while (*pct == ' ')
-          pct++;
-        current_volume = atoi(pct);
-      }
-    }
-    pclose(fp);
+  if (!volume_proc.running) {
+    char *argv[] = {"pactl", "get-sink-volume", "@DEFAULT_SINK@", NULL};
+    if (proc_spawn(&volume_proc, argv, volume_query_done, NULL) != 0)
+      fprintf(stderr, "zbar: failed to query the sink volume\n");
   }
 
-  fp = popen("pactl get-sink-mute @DEFAULT_SINK@", "r");
-  if (fp) {
-    char buf[256];
-    if (fgets(buf, sizeof(buf), fp)) {
-      is_muted = strstr(buf, "yes") != NULL;
-    }
-    pclose(fp);
+  if (!mute_proc.running) {
+    char *argv[] = {"pactl", "get-sink-mute", "@DEFAULT_SINK@", NULL};
+    if (proc_spawn(&mute_proc, argv, mute_query_done, NULL) != 0)
+      fprintf(stderr, "zbar: failed to query the sink mute state\n");
   }
+}
+
+int volume_fill_pollfds(struct pollfd *fds, int max) {
+  int count = 0;
+  if (count < max) {
+    int fd = proc_poll_fd(&volume_proc);
+    if (fd >= 0) {
+      fds[count] = (struct pollfd){.fd = fd, .events = POLLIN, .revents = 0};
+      count++;
+    }
+  }
+  if (count < max) {
+    int fd = proc_poll_fd(&mute_proc);
+    if (fd >= 0) {
+      fds[count] = (struct pollfd){.fd = fd, .events = POLLIN, .revents = 0};
+      count++;
+    }
+  }
+  return count;
+}
+
+void volume_poll(void) {
+  proc_poll(&volume_proc);
+  proc_poll(&mute_proc);
+}
+
+void volume_cleanup(void) {
+  proc_cancel(&volume_proc);
+  proc_cancel(&mute_proc);
 }
 
 int volume_get_width(void) { return 35; }
