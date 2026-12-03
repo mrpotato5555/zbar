@@ -474,6 +474,15 @@ static void cmd_subscribe(ControlClient *c, char *args) {
   client_send(c, "OK subscribed\n");
 }
 
+/** True when `args` is exactly `word` or starts with `word` + a space. */
+static int args_prefix(const char *args, const char *word) {
+  if (!args || !word)
+    return 0;
+  size_t len = strlen(word);
+  return strncmp(args, word, len) == 0 &&
+         (args[len] == '\0' || args[len] == ' ');
+}
+
 /** Dispatch one complete request line. */
 static void process_command(ControlClient *c, char *line) {
   char *cmd = strtok(line, " ");
@@ -488,11 +497,9 @@ static void process_command(ControlClient *c, char *line) {
     cmd_version(c);
   else if (strcmp(cmd, "status") == 0)
     cmd_status(c);
-  else if (strcmp(cmd, "get") == 0 && args &&
-           strncmp(args, "appearance", 10) == 0)
+  else if (strcmp(cmd, "get") == 0 && args_prefix(args, "appearance"))
     cmd_get_appearance(c, args[10] == ' ' ? args + 11 : "");
-  else if (strcmp(cmd, "set") == 0 && args &&
-           strncmp(args, "appearance", 10) == 0)
+  else if (strcmp(cmd, "set") == 0 && args_prefix(args, "appearance"))
     cmd_set_appearance(c, args + 10);
   else if (strcmp(cmd, "scripts") == 0)
     cmd_scripts(c);
