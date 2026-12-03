@@ -662,7 +662,14 @@ static void accept_clients(void) {
         perror("zbar control: accept");
       return;
     }
-    if (fd_set_nonblock_cloexec(fd) < 0 || peer_allowed(fd) < 0) {
+    if (fd_set_nonblock_cloexec(fd) < 0) {
+      close(fd);
+      continue;
+    }
+    if (peer_allowed(fd) < 0) {
+      /* Refuse foreign peers explicitly; a silent close looks like a crash to
+       * the caller and hides the real reason. */
+      (void)send(fd, "ERR: permission denied\n", 23, MSG_NOSIGNAL);
       close(fd);
       continue;
     }
