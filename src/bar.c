@@ -13,6 +13,7 @@
 #include "widgets/workspaces.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
 #include <poll.h>
@@ -1074,7 +1075,14 @@ int bar_run(ZbarBar *bar) {
         &fds[ipc_start], (int)(sizeof(fds) / sizeof(fds[0])) - nfds);
     nfds += ipc_count;
 
-    poll(fds, nfds, 100);
+    int pr = poll(fds, nfds, 100);
+    if (pr < 0) {
+      wl_display_cancel_read(bar->display);
+      if (errno == EINTR)
+        continue; /* signal (SIGHUP/SIGUSR1) handled elsewhere */
+      fprintf(stderr, "zbar: poll failed: %s\n", strerror(errno));
+      break;
+    }
 
     // Only read the display when its own fd is ready: with a plugin fd
     // in the set, poll() may wake up for the plugin alone.
