@@ -9,9 +9,9 @@ height = 32
 gaps_out = 8
 # Border thickness in pixels (0 disables the border).
 border_width = 2
-# Colors are #RRGGBB.
-border_color = "#1e3a5f"
-background_color = "#0a1628"
+# Colors are #RRGGBB or #RRGGBBAA (alpha last).
+border_color = "#3B82F6"
+background_color = "#000000"
 # Background opacity: 0 = fully transparent, 100 = fully opaque.
 background_opacity = 100
 # Fontconfig pattern: "<family> <size>".

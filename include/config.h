@@ -37,4 +37,8 @@ const char *config_get_default_path(void);
 // Parse hex color string to uint32_t (ARGB format)
 uint32_t config_parse_color(const char *hex);
 
+// Parse a color string into 0xAARRGGBB; accepts #RRGGBB[AA], RRGGBB[AA] and
+// the 0x prefix (alpha last). Returns 0 on success, -1 on invalid input.
+int config_parse_color_checked(const char *hex, uint32_t *out);
+
 #endif // ZBAR_CONFIG_H

@@ -95,7 +95,7 @@ conventions as zurin's socket:
 | ------- | ----- |
 | `version` | `{"version":"0.2.0","protocol":1,"capabilities":[...]}` |
 | `status` | `visible`, `height`, config path, script names |
-| `get appearance [key]` | appearance values (colors as `#RRGGBB`/`#AARRGGBB`) |
+| `get appearance [key]` | appearance values (colors as `#RRGGBB`/`#RRGGBBAA`, alpha last) |
 | `set appearance <key> <value>` | live change: `height`, `gaps_out`, `border_width`, `background_opacity`, `border_color`, `background_color`, `font` |
 | `scripts` | configured scripts (`name` -> resolved path) |
 | `widgets` | live widget state: `volume{level,muted}`, `battery{percent,state}`, `network{status,signal,interface}`, `clock{time,date}` |
@@ -130,8 +130,8 @@ Add the plugins you want to `~/.config/zbar/scripts`.
 height = 32
 gaps_out = 8
 border_width = 2
-border_color = "#1e3a5f"
-background_color = "#0a1628"
+border_color = "#3B82F6"
+background_color = "#000000"
 # 0 = fully transparent, 100 = fully opaque (default)
 background_opacity = 100
 font = "Mononoki Nerd Font 11"

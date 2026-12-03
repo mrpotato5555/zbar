@@ -71,27 +71,18 @@ static char *ctrl_asprintf(const char *fmt, ...) {
   return out;
 }
 
-/** Parse "#RRGGBB" (opaque) or "#AARRGGBB" into ARGB. 0 on failure. */
+/** Parse and format colours per docs/design-system.md (alpha last). */
 static int parse_color(const char *value, uint32_t *out) {
-  if (!value || value[0] != '#')
-    return -1;
-  size_t len = strlen(value + 1);
-  if (len != 6 && len != 8)
-    return -1;
-  char *end = NULL;
-  unsigned long v = strtoul(value + 1, &end, 16);
-  if (!end || *end != '\0')
-    return -1;
-  *out = (len == 6) ? (0xFF000000u | (uint32_t)v) : (uint32_t)v;
-  return 0;
+  return config_parse_color_checked(value, out);
 }
 
-/** Format ARGB as "#RRGGBB" (or "#AARRGGBB" when translucent). */
+/** Format ARGB as "#RRGGBB" (opaque) or "#RRGGBBAA" (translucent). */
 static void format_color(uint32_t argb, char *out, size_t out_size) {
   if ((argb >> 24) == 0xFF)
     snprintf(out, out_size, "#%06X", argb & 0x00FFFFFFu);
   else
-    snprintf(out, out_size, "#%08X", argb);
+    snprintf(out, out_size, "#%06X%02X", (argb & 0x00FFFFFFu) >> 8,
+             argb & 0xFF);
 }
 
 /* ========================================================================== */
@@ -335,7 +326,7 @@ static void cmd_set_appearance(ControlClient *c, char *args) {
              strcmp(key, "background_color") == 0) {
     uint32_t color;
     if (parse_color(value, &color) < 0) {
-      reply_err(c, "color must be #RRGGBB or #AARRGGBB");
+      reply_err(c, "color must be #RRGGBB or #RRGGBBAA");
       return;
     }
     if (strcmp(key, "border_color") == 0)

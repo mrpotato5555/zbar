@@ -1,21 +1,52 @@
 #include "config.h"
 #include "toml/toml.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 static char default_path[512] = {0};
 
-uint32_t config_parse_color(const char *hex) {
-  if (!hex || hex[0] != '#')
-    return 0xFF000000;
+/**
+ * Parse a colour string into 0xAARRGGBB.
+ *
+ * Canonical format: `#RRGGBBAA` (alpha last), see docs/design-system.md in
+ * the Zurin repository. `#RRGGBB`, `RRGGBB`, `RRGGBBAA` and the `0x` prefix
+ * are accepted; a missing alpha means opaque. Returns 0 on success and leaves
+ * `out` untouched on failure so callers can keep the previous value.
+ */
+int config_parse_color_checked(const char *hex, uint32_t *out) {
+  if (!hex || !*hex || !out)
+    return -1;
 
-  unsigned int r, g, b;
-  if (sscanf(hex + 1, "%02x%02x%02x", &r, &g, &b) != 3) {
-    return 0xFF000000;
+  const char *p = hex;
+  if (p[0] == '#')
+    p++;
+  else if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X'))
+    p += 2;
+
+  size_t len = strlen(p);
+  if (len != 6 && len != 8)
+    return -1;
+  for (size_t i = 0; i < len; i++) {
+    if (!isxdigit((unsigned char)p[i]))
+      return -1;
   }
 
-  return 0xFF000000 | (r << 16) | (g << 8) | b;
+  unsigned long v = strtoul(p, NULL, 16);
+  uint32_t a = 0xFF;
+  if (len == 8) {
+    a = (uint32_t)(v & 0xFF);
+    v >>= 8;
+  }
+  *out = (a << 24) | ((uint32_t)v & 0x00FFFFFFu);
+  return 0;
+}
+
+uint32_t config_parse_color(const char *hex) {
+  uint32_t out = 0xFF000000; /* opaque black fallback for legacy callers */
+  config_parse_color_checked(hex, &out);
+  return out;
 }
 
 const char *config_get_default_path(void) {
@@ -42,7 +73,7 @@ static void set_defaults(ZbarConfig *config) {
   config->appearance.gaps_out = 8;
   config->appearance.border_width = 2;
   config->appearance.background_opacity = 100;
-  config->appearance.border_color = config_parse_color("#005577");
+  config->appearance.border_color = config_parse_color("#3B82F6");
   config->appearance.background_color = config_parse_color("#000000");
   config->appearance.font = strdup("Monospace 14");
 
@@ -97,13 +128,23 @@ int config_load(ZbarConfig *config, const char *path) {
 
     val = toml_string_in(appearance, "border_color");
     if (val.ok) {
-      config->appearance.border_color = config_parse_color(val.u.s);
+      if (config_parse_color_checked(val.u.s, &config->appearance.border_color) <
+          0)
+        fprintf(stderr,
+                "zbar: invalid border_color '%s' (expected #RRGGBB or "
+                "#RRGGBBAA), keeping default\n",
+                val.u.s);
       free(val.u.s);
     }
 
     val = toml_string_in(appearance, "background_color");
     if (val.ok) {
-      config->appearance.background_color = config_parse_color(val.u.s);
+      if (config_parse_color_checked(val.u.s,
+                                     &config->appearance.background_color) < 0)
+        fprintf(stderr,
+                "zbar: invalid background_color '%s' (expected #RRGGBB or "
+                "#RRGGBBAA), keeping default\n",
+                val.u.s);
       free(val.u.s);
     }
 
